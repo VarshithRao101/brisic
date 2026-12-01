@@ -7,6 +7,7 @@ import {
   addEpisode, addExclusive, addMerch, addVideo, adminGrantCreator, adminRevokeCreator, createShow, deleteEpisode, deleteExclusive, deleteMerch,
   deleteSong, deleteVideo, endEpisodeLive, endLive, publishSong, startUpload, startYouTubeVideo, updateArtistProfile, updateSong,
 } from "@/app/studio-actions";
+import { finishArtistSetup, requestPayout, setFirstPayoutAccount, checkBankAccount } from "@/app/artist-actions";
 import { useToast } from "@/components/app-state";
 import { Icon } from "@/components/icons";
 import { fmtTime } from "@/lib/format";
@@ -123,8 +124,8 @@ export function AdminCreators({ creators, genres }: { creators: { id: string; na
         <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Saving…" : "Invite as " + role}</button>
       </form>
 
-      <h2 className="m-0 mb-2 mt-6 text-[17px] font-semibold text-white">Creators ({creators.length})</h2>
-      {creators.length === 0 ? <p className="m-0 text-[14px] font-light text-muted">No creators yet.</p> : (
+      {creators.length > 0 && <h2 className="m-0 mb-2 mt-6 text-[17px] font-semibold text-white">Creators ({creators.length})</h2>}
+      {creators.length === 0 ? null : (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {creators.map((c) => (
             <li key={c.id} className="panel flex items-center gap-3 px-4 py-3">
@@ -589,5 +590,97 @@ export function MerchAdminList({ items }: { items: { id: string; name: string; p
         </li>
       ))}
     </ul>
+  );
+}
+
+// ---------- Artist: first-time setup and payouts ----------
+
+/** Shown once, right after approval: photo, name, genre and bio for the artist page. */
+export function ArtistSetupForm({ artist, genres, storageOn }: { artist: { id: string; name: string; genre: string; bio: string }; genres: string[]; storageOn: boolean }) {
+  const { busy, run } = useAction();
+  const [name, setName] = useState(artist.name);
+  const [genre, setGenre] = useState(artist.genre);
+  const [bio, setBio] = useState(artist.bio);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [pct, setPct] = useState<number | null>(null);
+  return (
+    <form
+      className="panel-glow p-5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await run(async () => {
+          let imageKey: string | null = null;
+          if (photo) { setPct(0); imageKey = await uploadToStorage(photo, "image", "artist", setPct); }
+          setPct(null);
+          return finishArtistSetup({ name, genre, bio, imageKey });
+        }, "Your artist page is ready!");
+      }}
+    >
+      <p className="m-0 text-[12px] font-semibold uppercase tracking-[0.14em] text-primary">Approved 🎉</p>
+      <h2 className="m-0 mt-1 text-[22px] font-bold text-white">Set up your artist page</h2>
+      <p className="m-0 mb-4 mt-1 text-[14px] font-light text-ink/85">This is what fans see. You can change it any time in Studio → Profile.</p>
+      <Field title="Artist name"><input className="field" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field title="Main genre"><GenreSelect genres={genres} value={genre} onChange={setGenre} /></Field>
+      <Field title="Bio"><textarea className="field !h-28 !rounded-2xl !py-3" required minLength={30} maxLength={800} value={bio} onChange={(e) => setBio(e.target.value)} /></Field>
+      {storageOn && (
+        <>
+          <span className={label}>Profile photo (square works best)</span>
+          <FilePick accept="image/jpeg,image/png,image/webp" file={photo} onPick={setPhoto} hint="Choose a photo (JPG, PNG or WebP)" />
+          <Progress pct={pct} />
+        </>
+      )}
+      <button className="btn btn-primary mt-4 w-full !h-[50px]" disabled={busy}>{busy ? "Saving…" : "Finish setup and open my studio"}</button>
+    </form>
+  );
+}
+
+/** Ask for a payout of the available balance. */
+export function PayoutRequestForm({ availableKobo, minNaira, disabled }: { availableKobo: number; minNaira: number; disabled?: string }) {
+  const { busy, run } = useAction();
+  const max = Math.floor(availableKobo / 100);
+  const [amount, setAmount] = useState(String(max >= minNaira ? max : minNaira));
+  const can = !disabled && max >= minNaira;
+  return (
+    <form className="panel p-4" onSubmit={async (e) => { e.preventDefault(); await run(() => requestPayout(Number(amount)), "Payout requested. The Brisic team has been notified."); }}>
+      <h3 className="m-0 mb-1 text-[16px] font-semibold text-white">Ask for a payout</h3>
+      <p className="m-0 mb-3 text-[13px] font-light text-muted">{disabled ?? (can ? `Up to ₦${max.toLocaleString("en-US")}. Usually paid within 3 working days.` : `You can ask for a payout once your balance reaches ₦${minNaira.toLocaleString("en-US")}.`)}</p>
+      <div className="flex gap-2">
+        <input className="field" type="number" min={minNaira} max={max} step="1" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={!can} aria-label="Amount in Naira" />
+        <button className="btn btn-primary shrink-0 !h-12" disabled={busy || !can}>{busy ? "Sending…" : "Request"}</button>
+      </div>
+    </form>
+  );
+}
+
+/** For artists added by an admin without an application: give a payout account once. */
+export function FirstPayoutAccountForm({ banks }: { banks: { name: string; code: string }[] }) {
+  const { busy, run } = useAction();
+  const [bankCode, setBankCode] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [verified, setVerified] = useState(false);
+  const check = async (n: string, code: string) => {
+    setVerified(false);
+    if (!code || n.length !== 10) return;
+    const r = await checkBankAccount(n, code).catch(() => null);
+    if (r?.ok && r.name) { setAccountName(r.name); setVerified(true); }
+  };
+  return (
+    <form className="panel p-4" onSubmit={async (e) => { e.preventDefault(); await run(() => setFirstPayoutAccount({ bankName, bankCode, accountNumber, accountName }), "Payout account saved"); }}>
+      <h3 className="m-0 mb-1 text-[16px] font-semibold text-white">Add your payout account</h3>
+      <p className="m-0 mb-3 text-[13px] font-light text-muted">Your earnings are paid here. After saving, only the Brisic team can change it.</p>
+      <Field title="Bank">
+        {banks.length ? (
+          <select className="field" required value={bankCode} onChange={(e) => { const b = banks.find((x) => x.code === e.target.value); setBankCode(b?.code ?? ""); setBankName(b?.name ?? ""); void check(accountNumber, b?.code ?? ""); }}>
+            <option value="" className="bg-[#0b0f0d]">Choose your bank</option>
+            {banks.map((b) => <option key={b.code} value={b.code} className="bg-[#0b0f0d]">{b.name}</option>)}
+          </select>
+        ) : <input className="field" required value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="e.g. GTBank" />}
+      </Field>
+      <Field title="Account number"><input className="field" required inputMode="numeric" maxLength={10} value={accountNumber} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 10); setAccountNumber(n); void check(n, bankCode); }} /></Field>
+      <Field title="Account name"><input className="field" required value={accountName} readOnly={verified} onChange={(e) => setAccountName(e.target.value)} /></Field>
+      <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Saving…" : "Save payout account"}</button>
+    </form>
   );
 }

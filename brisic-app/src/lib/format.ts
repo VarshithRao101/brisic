@@ -19,6 +19,15 @@ export const timeAgo = (d: Date) => {
   return Math.floor(s / 86400) + "d";
 };
 
+/** For sentences: "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago". */
+export const ago = (d: Date) => {
+  const t = timeAgo(d);
+  if (t === "Now") return "just now";
+  if (t === "Yesterday") return "yesterday";
+  const n = parseInt(t, 10);
+  return t.endsWith("m") ? `${n} min ago` : t.endsWith("h") ? `${n} h ago` : `${n} ${n === 1 ? "day" : "days"} ago`;
+};
+
 export const hashStr = (s: string) => {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);

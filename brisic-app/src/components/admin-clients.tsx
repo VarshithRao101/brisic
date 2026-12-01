@@ -7,6 +7,7 @@ import {
   addSongToPlaylist, adminFindSongs, adminRemoveContent, createEditorialPlaylist, createFeaturedParty, deleteEditorialPlaylist,
   endFeaturedParty, moveEditorialPlaylist, moveSongInPlaylist, removeSongFromPlaylist, updateEditorialPlaylist,
 } from "@/app/admin-actions";
+import { adminSetPayoutAccount, markPayoutPaid, rejectPayout, reviewApplication, sendPayoutWithPaystack } from "@/app/artist-actions";
 import { useToast } from "@/components/app-state";
 import { Icon } from "@/components/icons";
 import { fmtTime } from "@/lib/format";
@@ -222,5 +223,89 @@ export function RemoveContentButton({ kind, id, title }: { kind: "song" | "video
     <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { if (confirm(`Take "${title}" off Brisic? This deletes it and can't be undone.`)) void run(() => adminRemoveContent(kind, id), "Removed"); }}>
       Remove
     </button>
+  );
+}
+
+// ---------- Artist applications ----------
+
+export function ApplicationReview({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const { busy, run } = useAction();
+  const [note, setNote] = useState("");
+  return (
+    <div className="panel flex flex-col gap-3 p-4">
+      <h2 className="m-0 text-[17px] font-semibold text-white">Decision</h2>
+      <Field title="Note to the applicant (optional; shown to them if you reject)">
+        <textarea className="field !h-20 !rounded-2xl !py-3" maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Please add a link where we can hear your music." />
+      </Field>
+      <div className="flex gap-2">
+        <button type="button" className="btn btn-primary flex-1" disabled={busy}
+          onClick={async () => { if (!confirm(`Approve ${name} as a Brisic artist? Their studio opens and payouts will go to the account in this application.`)) return; const r = await run(() => reviewApplication(id, "approve", note), "Approved. They've been notified."); if (r?.ok) router.push("/admin/applications"); }}>
+          Approve
+        </button>
+        <button type="button" className="btn flex-1" disabled={busy}
+          onClick={async () => { const r = await run(() => reviewApplication(id, "reject", note), "Rejected. They've been notified."); if (r?.ok) router.push("/admin/applications"); }}>
+          Reject
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Payouts ----------
+
+export function PayoutActions({ id, artistName, amount, paystack }: { id: string; artistName: string; amount: string; paystack: boolean }) {
+  const toast = useToast();
+  const { busy, run } = useAction();
+  const [mode, setMode] = useState<"" | "paid" | "reject">("");
+  const [ref, setRef] = useState("");
+  const [note, setNote] = useState("");
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        {paystack && (
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy}
+            onClick={async () => { if (!confirm(`Send ${amount} to ${artistName} now with Paystack? Money leaves your Paystack balance.`)) return; const r = await run(() => sendPayoutWithPaystack(id)); if (r?.ok) toast(r.message); }}>
+            Send with Paystack
+          </button>
+        )}
+        <button type="button" className={`btn btn-sm ${paystack ? "" : "btn-primary"}`} aria-pressed={mode === "paid"} onClick={() => setMode(mode === "paid" ? "" : "paid")}>I paid it by bank</button>
+        <button type="button" className="btn btn-sm" aria-pressed={mode === "reject"} onClick={() => setMode(mode === "reject" ? "" : "reject")}>Reject</button>
+      </div>
+      {mode === "paid" && (
+        <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); await run(() => markPayoutPaid(id, ref), "Marked as paid. The artist was told."); }}>
+          <input className="field !h-10" required maxLength={80} value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Bank transfer reference" />
+          <button className="btn btn-primary btn-sm shrink-0" disabled={busy}>Mark paid</button>
+        </form>
+      )}
+      {mode === "reject" && (
+        <form className="flex gap-2" onSubmit={async (e) => { e.preventDefault(); await run(() => rejectPayout(id, note), "Rejected. The amount is back in their balance."); }}>
+          <input className="field !h-10" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason (shown to the artist)" />
+          <button className="btn btn-sm shrink-0" disabled={busy}>Reject</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function PayoutAccountEditor({ artistId, banks, current }: { artistId: string; banks: { name: string; code: string }[]; current: { bankName: string; bankCode: string; accountNumber: string; accountName: string } }) {
+  const { busy, run } = useAction();
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState(current);
+  if (!open) return <button type="button" className="btn btn-sm mt-2" onClick={() => setOpen(true)}>Change payout account</button>;
+  return (
+    <form className="mt-3 flex flex-col gap-1" onSubmit={async (e) => { e.preventDefault(); const r = await run(() => adminSetPayoutAccount(artistId, v), "Payout account changed"); if (r?.ok) setOpen(false); }}>
+      <Field title="Bank">
+        {banks.length ? (
+          <select className="field" value={v.bankCode} onChange={(e) => { const b = banks.find((x) => x.code === e.target.value); setV((x) => ({ ...x, bankCode: b?.code ?? "", bankName: b?.name ?? "" })); }}>
+            <option value="" className="bg-[#0b0f0d]">Choose bank</option>
+            {banks.map((b) => <option key={b.code} value={b.code} className="bg-[#0b0f0d]">{b.name}</option>)}
+          </select>
+        ) : <input className="field" value={v.bankName} onChange={(e) => setV((x) => ({ ...x, bankName: e.target.value }))} />}
+      </Field>
+      <Field title="Account number"><input className="field" inputMode="numeric" maxLength={10} value={v.accountNumber} onChange={(e) => setV((x) => ({ ...x, accountNumber: e.target.value.replace(/\D/g, "").slice(0, 10) }))} /></Field>
+      <Field title="Account name"><input className="field" maxLength={80} value={v.accountName} onChange={(e) => setV((x) => ({ ...x, accountName: e.target.value }))} /></Field>
+      <div className="flex gap-2"><button className="btn btn-primary btn-sm flex-1" disabled={busy}>Save</button><button type="button" className="btn btn-sm" onClick={() => setOpen(false)}>Cancel</button></div>
+    </form>
   );
 }

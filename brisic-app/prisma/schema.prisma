@@ -41,6 +41,7 @@ model User {
   follows       Follow[]
   history       PlayHistory[]
   payments      Payment[]
+  applications  ArtistApplication[]  @relation("applicant")
   coinLedger    CoinTransaction[]
   gifts         Gift[]
   unlocks       Unlock[]
@@ -326,19 +327,30 @@ model PartyMessage {
  * A creator's public artist page. id is the URL slug, e.g. "ama-joy".
  */
 model ArtistProfile {
-  id         String      @id
-  userId     String      @unique
-  name       String
-  genre      String
-  bio        String      @default("")
-  imageKey   String?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  songs      Song[]
-  videos     Video[]
-  exclusives Exclusive[]
-  merch      MerchItem[]
+  id                  String          @id
+  userId              String          @unique
+  name                String
+  genre               String
+  bio                 String          @default("")
+  imageKey            String?
+  // The artist finished the first-time setup after approval.
+  setupDone           Boolean         @default(false)
+  // Where payouts go: the account given in the application (only an admin can change it).
+  payoutBankName      String?
+  payoutBankCode      String?
+  payoutAccountNumber String?
+  payoutAccountName   String?
+  // Paystack transfer recipient for this account (made on the first Paystack payout).
+  payoutRecipientCode String?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  user                User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  songs               Song[]
+  videos              Video[]
+  exclusives          Exclusive[]
+  merch               MerchItem[]
+  ledger              ArtistLedger[]
+  payouts             PayoutRequest[]
 }
 
 /**
@@ -500,5 +512,73 @@ model MerchItem {
   createdAt   DateTime      @default(now())
   artist      ArtistProfile @relation(fields: [artistId], references: [id], onDelete: Cascade)
 
+  @@index([artistId, createdAt])
+}
+
+// A listener asking to become a Brisic artist. An admin approves or rejects it.
+model ArtistApplication {
+  id              String    @id @default(cuid())
+  userId          String
+  status          String    @default("pending") // pending | approved | rejected
+  stageName       String
+  legalName       String
+  phone           String
+  country         String
+  city            String    @default("")
+  genre           String
+  bio             String
+  musicLinks      String // where their music is now (one per line)
+  socialLinks     String    @default("") // Instagram, TikTok, YouTube… (one per line)
+  experience      String    @default("") // releases, shows, anything else
+  bankName        String
+  bankCode        String?
+  accountNumber   String
+  accountName     String
+  accountVerified Boolean   @default(false) // name confirmed with Paystack
+  adminNote       String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  user            User      @relation("applicant", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Everything an artist earns or is paid, in kobo (₦1 = 100 kobo). Balance = sum of amountKobo.
+model ArtistLedger {
+  id         String        @id @default(cuid())
+  artistId   String
+  kind       String // GIFT | UNLOCK | PAYOUT | PAYOUT_RETURNED | ADJUSTMENT
+  amountKobo Int // + earned, − paid out
+  coins      Int           @default(0) // B-Coins the fan spent (gifts, unlocks)
+  note       String
+  refId      String? // gift id, unlock id or payout id
+  createdAt  DateTime      @default(now())
+  artist     ArtistProfile @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId, createdAt])
+}
+
+// An artist asking to be paid. The amount is held from their balance until paid or returned.
+model PayoutRequest {
+  id            String        @id @default(cuid())
+  artistId      String
+  amountKobo    Int
+  status        String        @default("requested") // requested | processing | paid | rejected | failed
+  bankName      String
+  bankCode      String?
+  accountNumber String
+  accountName   String
+  method        String? // manual | paystack
+  reference     String?       @unique // transfer reference
+  transferCode  String?
+  adminNote     String?
+  processedBy   String?
+  createdAt     DateTime      @default(now())
+  paidAt        DateTime?
+  artist        ArtistProfile @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
   @@index([artistId, createdAt])
 }

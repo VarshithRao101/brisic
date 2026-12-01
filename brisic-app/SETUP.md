@@ -27,8 +27,8 @@ Every prototype screen is a real, responsive page (phone → tablet → desktop 
 | Party | `/party` (create or join by code), `/party/[code]` (live room: queue, votes, chat) |
 | Podcasts | `/shows`, `/shows/[id]`, `/watch/[id]` |
 | You | `/profile`, `/profile/edit` (photo upload), `/settings` (password, delete account), `/notifications`, `/premium`, `/info/[topic]` |
-| Creators | `/studio` (artists: overview & earnings, music, videos & live, exclusives & merch, profile; podcasters: shows & episodes) |
-| Admin | `/admin` (overview & setup checklist), `/admin/creators`, `/admin/playlists`, `/admin/parties`, `/admin/content` |
+| Creators | `/apply` (become an artist), `/studio` (artists: first-time setup, overview & earnings, music, videos & live, exclusives & merch, payouts, profile; podcasters: shows & episodes) |
+| Admin | `/admin` overview, `/admin/applications`, `/admin/artists`, `/admin/payouts`, `/admin/users`, `/admin/payments`, `/admin/playlists`, `/admin/parties`, `/admin/content` |
 | Other | `/ai` Brisic AI, `/download` (get-the-app page), `/api/health`, `/api/party/[code]` |
 
 **Design:** matches the prototype in `Brisic-Prototype/`: B logo header, a 4-tab bottom bar (Home, Search, Library, Profile) around a centre Brisic AI waveform button, poster covers in Bebas Neue, illustrated artist portraits. **Themes:** Green, Red, Chrome, Purple and Gold (Settings) recolour the whole app and are saved per account.
@@ -61,6 +61,8 @@ Everything below is already built; each part switches on by itself when its keys
 | Admin access | `ADMIN_EMAILS` (your email, comma separated) | /admin is hidden |
 | Song, audio, photo uploads | `NEON_S3_ENDPOINT`, `NEON_S3_REGION`, `NEON_S3_ACCESS_KEY_ID`, `NEON_S3_SECRET_ACCESS_KEY`, `NEON_S3_BUCKET` | creators can only add YouTube videos, lives and links |
 | Payments (B-Coins, Premium) | `PAYSTACK_SECRET_KEY` (+ webhook URL in Paystack) | Pay buttons are disabled |
+| Artist payouts by Paystack (optional) | `PAYSTACK_TRANSFERS=on` (Transfers enabled on your Paystack business) | admins pay by bank and mark paid |
+| Artist share and minimum payout (optional) | `ARTIST_SHARE_PERCENT` (default 70), `PAYOUT_MIN_NAIRA` (default 5000) | defaults are used |
 | Emails (password reset, email confirmation) | `RESEND_API_KEY`, `EMAIL_FROM` | "Forgot password" is hidden, no confirmation emails |
 | Facebook sign-in | `AUTH_FACEBOOK_ID`, `AUTH_FACEBOOK_SECRET` | button says "being set up" |
 | Apple sign-in | `AUTH_APPLE_ID`, `AUTH_APPLE_SECRET` | button says "being set up" |
@@ -71,21 +73,22 @@ For local testing put the same names in `brisic-app/.env.local` (gitignored).
 ## Brisic's own catalog (no sample content)
 Everything listeners see comes from the database; there is no sample music. A screen with nothing on it yet shows a friendly empty state ("Brisic is just getting started").
 
-**Who makes what**
-- **Admins** (`ADMIN_EMAILS`) at **/admin**:
-  - *Overview*: listeners, creators, songs, plays, coin sales, gifts, Premium members, and the setup checklist.
-  - *Creators*: invite an existing Brisic account as an **artist** (with name and genre) or a **podcaster**; remove access.
-  - *Playlists*: make Brisic playlists from creators' songs, pick the **Home shelf** (Afro-pop, Playlist Made for you, Street Anthem, … Mood Boosters, or a new shelf), the card colour and the playlist-page artwork, add/reorder/remove songs, and order playlists inside a shelf. A playlist with no songs stays hidden.
-  - *Parties*: start featured listening parties for Home's "Join a Party"; end them.
-  - *Content*: search everything creators published (songs, videos, episodes, exclusives, merch) and take anything down.
-- **Artists** at **/studio** (also "Open Creator Studio" on Profile and Settings):
-  - *Overview*: total plays, plays this week, monthly listeners, followers, top songs and **earnings** (gifts + exclusive unlocks, in B-Coins).
-  - *Music*: upload songs (MP3/M4A/WAV up to 80 MB, cover art, lyrics with `[Chorus]`-style sections, explicit flag). Songs with the same album name form an **album**. Edit or delete songs.
-  - *Videos & Live*: Artist Spotlight videos by YouTube link, **go live** with a YouTube live link (followers are notified), end lives.
-  - *Exclusives & Merch*: fan-only content sold for B-Coins (an unlisted YouTube video and/or an audio file; only fans who unlocked it can play it), and merch items with price, photo and a buy link to the artist's own store.
-  - *Profile*: name, genre (drives genre pages and radio stations), bio, photo.
-- **Podcasters** at **/studio**: create shows, publish episodes with a YouTube link (video or live) and/or an audio file.
-- **Listeners**: everything else — Home, search, genres, stations (one per genre with songs), trending (real plays in the last 7 / 30 days), albums, playlists, Spotlight, podcasts, parties, library, gifts, exclusives, merch, coins, Premium.
+**Three views**
+- **Listener** (everyone): listens, follows, makes playlists, buys B-Coins and Premium, gifts artists, unlocks exclusives. Profile has nothing extra except one row: **Become a Brisic artist**.
+- **Artist**: everything a listener has, plus **Open Creator Studio** on Profile and Settings.
+- **Admin** (only the accounts in `ADMIN_EMAILS`, e.g. 2 emails): everything, plus **Open Admin workspace**. Admins can't apply as artists.
+
+**The artist journey (full circle)**
+1. **Apply** (`/apply`, from Profile → Become a Brisic artist): artist name, legal name, phone, country/city, genre, bio, links to their music, social links, experience, and the **payout bank account** (bank, 10-digit account number, account name; with Paystack connected the bank confirms the name). They confirm they own their music and accept the Terms. Admins get a notification.
+2. **Review** (Admin → **Applications**): the admin sees everything (including the full account number) and approves or rejects with a note. The applicant is notified; a rejected applicant can edit and re-apply.
+3. **Set up**: on approval the account becomes an artist, the artist page is created and the payout account from the application is saved. The first time they open the studio they finish their page (name, genre, bio, photo).
+4. **Publish** (Creator Studio): songs and albums with lyrics, videos and lives, exclusives, merch, profile.
+5. **Earn**: every gift and exclusive unlock credits the artist's earnings in the same database transaction as the fan's coin spend. The artist keeps `ARTIST_SHARE_PERCENT` (default **70%**) of what fans spend (1 B-Coin = ₦1). Earnings live in an `ArtistLedger` (kobo); the balance is its sum.
+6. **Payout** (Studio → **Payouts**): balance, total earned, paid out, on its way, history and recent earnings. The artist asks for a payout (at least `PAYOUT_MIN_NAIRA`, default **₦5,000**); the amount is held from their balance at once. Payouts always go to the account from the application; only an admin can change it (Admin → Artists → artist → Change payout account).
+7. **Pay** (Admin → **Payouts**): send the money from your bank and press **I paid it by bank** with the transfer reference, or (with `PAYSTACK_TRANSFERS=on`) **Send with Paystack**, which pays from the Paystack balance and is marked paid by the webhook. **Reject** returns the amount to the artist's balance. The artist is notified either way.
+8. **Monitor** (Admin): **Overview** (to-dos, money owed to artists, Paystack balance, totals, setup checklist), **Applications**, **Artists** (each artist's catalog, earnings, payouts, ledger, payout account), **Payouts**, **Users** (every account, coins and coin history, payments, gifts), **Payments** (every Paystack checkout), **Playlists**, **Parties**, **Content** (take anything down).
+
+Artists can't delete their account while they have unpaid earnings or a payout in progress.
 
 **Notifications** are sent for: a new song, exclusive or live from an artist you follow; a gift or unlock you received (artists); coins added or Premium started after a payment.
 
@@ -122,7 +125,6 @@ Create a free account at resend.com, verify a domain, then add `RESEND_API_KEY` 
 ## Not live yet
 - **Song uploads in production:** need the Neon storage bucket (see above). YouTube videos and lives work without it.
 - **Payments:** B-Coin bundles and Premium go live with `PAYSTACK_SECRET_KEY` (above). Merch checkout inside Brisic is not built (artists link their own store).
-- **Artist payouts:** earnings are recorded; paying artists to their bank needs Paystack Transfers (a Paystack business feature) and a payout form.
 - **Premium perks:** Premium is sold and tracked, but nothing in the app is locked behind it yet (no ads exist, and offline downloads need the APK).
 - **Smarter AI recommendations and song recognition:** Brisic AI matches genres, moods and names from the catalog; recognising a song playing nearby needs a recognition service.
 - **Offline downloads:** need the Android app (APK).

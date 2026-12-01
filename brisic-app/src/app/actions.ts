@@ -13,6 +13,7 @@ import { CHANNELS, initialize, newReference, paystackEnabled, premiumPriceNaira 
 import { readSettings, type Settings } from "@/lib/settings";
 import { clientIp, hit, waitText } from "@/lib/rate-limit";
 import { passwordProblem } from "@/lib/password";
+import { creditArtist } from "@/lib/earnings";
 import { sendVerificationEmail } from "@/lib/verify-email";
 
 export type TrackSnap = { id: string; title: string; artistId: string; artistName: string; durationSec: number };
@@ -186,7 +187,7 @@ async function spend(userId: string, total: number, kind: string, note: string, 
       if (r.count !== 1) throw new Error("INSUFFICIENT");
       await tx.coinTransaction.create({ data: { userId, amount: -total, kind, note } });
       await extra(tx);
-    });
+    }, { maxWait: 10_000, timeout: 20_000 });
   } catch (e) {
     if (e instanceof Error && e.message === "INSUFFICIENT") return false;
     throw e;
@@ -207,11 +208,13 @@ export async function sendGift(artistId: string, giftId: string, quantity: numbe
   const artist = found.artist;
 
   const paid = await spend(userId, total, "GIFT", `${qty} × ${gift.name} to ${artist.name}`, async (tx) => {
-    await tx.gift.create({ data: { userId, artistId: artist.id, artistName: artist.name, giftId: gift.id, giftName: gift.name, quantity: qty, coins: total, message: msg || null } });
+    const g = await tx.gift.create({ data: { userId, artistId: artist.id, artistName: artist.name, giftId: gift.id, giftName: gift.name, quantity: qty, coins: total, message: msg || null } });
     await tx.notification.create({ data: { userId, title: "Gift sent", body: `You sent ${qty} × ${gift.name} to ${artist.name}.`, href: `/artist/${artist.id}` } });
     const owner = await tx.artistProfile.findUnique({ where: { id: artist.id }, select: { userId: true } });
     const me = await tx.user.findUnique({ where: { id: userId }, select: { name: true, username: true } });
     if (owner) {
+      // The artist's share goes to their earnings.
+      await creditArtist(tx, { artistId: artist.id, kind: "GIFT", coins: total, note: `${qty} × ${gift.name} from ${me?.name || me?.username || "a fan"}`, refId: g.id });
       await tx.notification.create({
         data: { userId: owner.userId, title: "You got a gift", body: `${me?.name || me?.username || "A fan"} sent you ${qty} × ${gift.name} (${total} B)${msg ? `: "${msg}"` : "."}`, href: "/studio" },
       });
@@ -234,7 +237,8 @@ export async function unlockExclusive(exclusiveId: string): Promise<Result<{ bal
   const already = await prisma.unlock.findUnique({ where: { userId_itemId: { userId, itemId } } });
   if (!already && item.artist.userId !== userId) {
     const paid = await spend(userId, item.price, "UNLOCK", `Unlocked "${item.title}" from ${item.artist.name}`, async (tx) => {
-      await tx.unlock.create({ data: { userId, itemId } });
+      const u = await tx.unlock.create({ data: { userId, itemId } });
+      await creditArtist(tx, { artistId: item.artist.id, kind: "UNLOCK", coins: item.price, note: `Unlock: ${item.title}`, refId: u.id });
       await tx.notification.create({ data: { userId: item.artist.userId, title: "A fan unlocked your exclusive", body: `"${item.title}" (+${item.price} B)`, href: "/studio" } });
     });
     if (!paid) return { ok: false, error: "Not enough B-Coins." };

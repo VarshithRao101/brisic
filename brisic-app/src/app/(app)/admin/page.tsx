@@ -2,7 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { storageMode } from "@/lib/storage";
 import { youtubeUploadEnabled } from "@/lib/youtube";
-import { paystackEnabled, paystackTestMode } from "@/lib/paystack";
+import { paystackBalance, paystackEnabled, paystackTestMode, transfersEnabled } from "@/lib/paystack";
+import { artistSharePercent, naira, payoutMinNaira } from "@/lib/earnings";
 import { emailEnabled } from "@/lib/email";
 import { socialProviders } from "@/lib/social";
 import { fmtCount } from "@/lib/format";
@@ -22,6 +23,12 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 
 export default async function AdminOverview() {
   const week = daysAgo(7);
+  const [pendingApps, payoutsWaiting, owed, ppBalance] = await Promise.all([
+    prisma.artistApplication.count({ where: { status: "pending" } }),
+    prisma.payoutRequest.aggregate({ where: { status: "requested" }, _sum: { amountKobo: true }, _count: { _all: true } }),
+    prisma.artistLedger.aggregate({ _sum: { amountKobo: true } }),
+    paystackBalance(),
+  ]);
   const [users, newUsers, artists, podcasters, songs, videos, episodes, playlists, plays7, paid, gifts, premium, rooms] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { createdAt: { gte: week } } }),
@@ -41,7 +48,8 @@ export default async function AdminOverview() {
   const storage = storageMode();
   const social = socialProviders();
   const checks: [string, boolean, string][] = [
-    ["Admins", true, "You are an admin (ADMIN_EMAILS)."],
+    ["Admins", true, `Admin accounts: ${(process.env.ADMIN_EMAILS ?? "").split(",").filter((e) => e.trim()).length} (ADMIN_EMAILS).`],
+    ["Artist payouts", true, `Artists keep ${artistSharePercent()}% of fan spending; smallest payout ₦${payoutMinNaira().toLocaleString("en-US")}. ${transfersEnabled() ? "Paystack Transfers on." : "Paid by bank (Paystack Transfers off)."}`],
     ["Song & audio uploads", storage === "neon", storage === "neon" ? "Neon storage connected." : storage === "local" ? "Saving to this computer (development only)." : "Add the NEON_S3_* keys in Netlify."],
     ["Payments (B-Coins, Premium)", paystackEnabled(), paystackEnabled() ? (paystackTestMode() ? "Paystack connected in TEST mode." : "Paystack connected (live).") : "Add PAYSTACK_SECRET_KEY in Netlify."],
     ["Emails (password reset, verify)", emailEnabled(), emailEnabled() ? "Resend connected." : "Add RESEND_API_KEY and EMAIL_FROM in Netlify."],
@@ -53,9 +61,19 @@ export default async function AdminOverview() {
 
   return (
     <>
+      {(pendingApps > 0 || payoutsWaiting._count._all > 0) && (
+        <div className="mb-4 flex flex-col gap-2">
+          {pendingApps > 0 && <Link href="/admin/applications" className="panel-glow flex items-center justify-between px-4 py-3 text-[15px] text-white">{pendingApps} artist {pendingApps === 1 ? "application" : "applications"} to review <span className="text-primary">Review →</span></Link>}
+          {payoutsWaiting._count._all > 0 && <Link href="/admin/payouts" className="panel-glow flex items-center justify-between px-4 py-3 text-[15px] text-white">{payoutsWaiting._count._all} {payoutsWaiting._count._all === 1 ? "payout" : "payouts"} to pay · {naira(payoutsWaiting._sum.amountKobo ?? 0)} <span className="text-primary">Pay →</span></Link>}
+        </div>
+      )}
+      <div className="mb-2.5 grid grid-cols-2 gap-2.5">
+        <Stat label="Owed to artists" value={naira(owed._sum.amountKobo ?? 0)} sub="all artist balances" />
+        <Stat label="Paystack balance" value={ppBalance === null ? "—" : `₦${ppBalance.toLocaleString("en-US")}`} sub={paystackEnabled() ? "available now" : "not connected"} />
+      </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <Stat label="Listeners" value={fmtCount(users)} sub={`+${newUsers} this week`} />
-        <Stat label="Creators" value={String(artists + podcasters)} sub={`${artists} artists · ${podcasters} podcasters`} />
+        <Stat label="Creators" value={String(artists + podcasters)} sub={`${artists} ${artists === 1 ? "artist" : "artists"} · ${podcasters} ${podcasters === 1 ? "podcaster" : "podcasters"}`} />
         <Stat label="Songs" value={fmtCount(songs)} sub={`${fmtCount(plays7)} plays this week`} />
         <Stat label="Videos & episodes" value={fmtCount(videos + episodes)} sub={`${videos} videos · ${episodes} episodes`} />
         <Stat label="Brisic playlists" value={String(playlists)} sub={`${rooms} featured parties`} />
@@ -79,7 +97,7 @@ export default async function AdminOverview() {
 
       <h2 className="m-0 mb-2 mt-6 text-[17px] font-semibold text-white">Get Brisic ready</h2>
       <ol className="panel m-0 flex flex-col gap-2 p-4 pl-9 text-[14px] text-ink/90">
-        <li><Link href="/admin/creators" className="text-primary">Invite your artists and podcasters</Link> (they sign up first).</li>
+        <li>Artists apply from Profile → <b>Become a Brisic artist</b>. <Link href="/admin/applications" className="text-primary">Review applications</Link>; approved artists set up their page and get their studio.</li>
         <li>Artists upload songs, videos and lives in their Creator Studio; podcasters publish episodes.</li>
         <li><Link href="/admin/playlists" className="text-primary">Make Brisic playlists</Link> from their songs. Each one fills a Home shelf.</li>
         <li><Link href="/admin/parties" className="text-primary">Start featured listening parties</Link> for Home.</li>

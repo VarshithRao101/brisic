@@ -129,3 +129,55 @@ async function settleInner(reference: string): Promise<Settled> {
   });
   return "success";
 }
+
+// ---------- Banks and transfers (artist payouts) ----------
+
+/** Paystack Transfers for artist payouts: on when PAYSTACK_TRANSFERS="on" (needs a Paystack business account with Transfers enabled). */
+export const transfersEnabled = () => paystackEnabled() && process.env.PAYSTACK_TRANSFERS === "on";
+
+export type Bank = { name: string; code: string };
+let bankCache: { at: number; list: Bank[] } | null = null;
+
+/** Nigerian banks Paystack can pay into (cached for a day). Empty when Paystack is not connected. */
+export async function listBanks(): Promise<Bank[]> {
+  if (!paystackEnabled()) return [];
+  if (bankCache && Date.now() - bankCache.at < 86_400_000) return bankCache.list;
+  const rows = await call<{ name: string; code: string; active: boolean; is_deleted?: boolean; type?: string }[]>("/bank?country=nigeria&perPage=200").catch(() => []);
+  const list = rows.filter((b) => b.active && !b.is_deleted && b.type !== "ghipss").map((b) => ({ name: b.name, code: b.code }));
+  const seen = new Set<string>();
+  const unique = list.filter((b) => (seen.has(b.code) ? false : (seen.add(b.code), true))).sort((a, b) => a.name.localeCompare(b.name));
+  if (unique.length) bankCache = { at: Date.now(), list: unique };
+  return unique;
+}
+
+/** The registered name on a Nigerian bank account (NUBAN), or null if Paystack can't confirm it. */
+export async function resolveAccount(accountNumber: string, bankCode: string): Promise<string | null> {
+  if (!paystackEnabled() || !/^\d{10}$/.test(accountNumber) || !bankCode) return null;
+  const r = await call<{ account_name: string }>(`/bank/resolve?account_number=${accountNumber}&bank_code=${encodeURIComponent(bankCode)}`).catch(() => null);
+  return r?.account_name ?? null;
+}
+
+/** Creates (or reuses) a Paystack transfer recipient for a bank account. */
+export async function createRecipient(input: { name: string; accountNumber: string; bankCode: string }) {
+  const r = await call<{ recipient_code: string }>("/transferrecipient", {
+    method: "POST",
+    body: JSON.stringify({ type: "nuban", name: input.name, account_number: input.accountNumber, bank_code: input.bankCode, currency: "NGN" }),
+  });
+  return r.recipient_code;
+}
+
+/** Starts a transfer from the Paystack balance. Status "otp" means it must be finished in the Paystack dashboard. */
+export async function startTransfer(input: { amountKobo: number; recipient: string; reference: string; reason: string }) {
+  return call<{ status: string; transfer_code: string; reference: string }>("/transfer", {
+    method: "POST",
+    body: JSON.stringify({ source: "balance", amount: input.amountKobo, recipient: input.recipient, reference: input.reference, reason: input.reason }),
+  });
+}
+
+/** Naira available in the Paystack balance, for the admin overview. */
+export async function paystackBalance(): Promise<number | null> {
+  if (!paystackEnabled()) return null;
+  const r = await call<{ currency: string; balance: number }[]>("/balance").catch(() => null);
+  const ngn = r?.find((b) => b.currency === "NGN");
+  return ngn ? ngn.balance / 100 : null;
+}

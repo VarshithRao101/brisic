@@ -4,10 +4,12 @@ import { getAccess } from "@/lib/creators";
 import { MUSIC_GENRES } from "@/lib/catalog/genres";
 import { storageMode } from "@/lib/storage";
 import { youtubeUploadEnabled } from "@/lib/youtube";
-import { fmtCount } from "@/lib/format";
+import { fmtCount, timeAgo } from "@/lib/format";
+import { artistMoney, artistSharePercent, maskAccount, naira, payoutMinNaira } from "@/lib/earnings";
+import { listBanks } from "@/lib/paystack";
 import { BackButton } from "@/components/controls";
 import {
-  ArtistProfileForm, EpisodeForm, EpisodeList, ExclusiveAdminList, ExclusiveForm, MerchAdminList, MerchForm, NewShowForm, SongList,
+  ArtistProfileForm, ArtistSetupForm, EpisodeForm, FirstPayoutAccountForm, PayoutRequestForm, EpisodeList, ExclusiveAdminList, ExclusiveForm, MerchAdminList, MerchForm, NewShowForm, SongList,
   SongUploadForm, VideoForm, VideoList,
 } from "@/components/studio-clients";
 
@@ -15,7 +17,11 @@ export const metadata = { title: "Creator Studio · Brisic" };
 
 const DAY = 86_400_000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY);
-const TABS = [["overview", "Overview"], ["music", "Music"], ["videos", "Videos & Live"], ["fans", "Exclusives & Merch"], ["profile", "Profile"]] as const;
+const TABS = [["overview", "Overview"], ["music", "Music"], ["videos", "Videos & Live"], ["fans", "Exclusives & Merch"], ["payouts", "Payouts"], ["profile", "Profile"]] as const;
+const STATUS: Record<string, [string, string]> = {
+  requested: ["Waiting", "text-[#ffcf87]"], processing: ["Sending", "text-[#ffcf87]"], paid: ["Paid", "text-primary"],
+  rejected: ["Returned", "text-[#ff9b9b]"], failed: ["Failed, returned", "text-[#ff9b9b]"],
+};
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -53,7 +59,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     const artist = await prisma.artistProfile.findUnique({
       where: { id },
       select: {
-        id: true, name: true, genre: true, bio: true, imageKey: true,
+        id: true, name: true, genre: true, bio: true, imageKey: true, setupDone: true,
+        payoutBankName: true, payoutAccountNumber: true, payoutAccountName: true,
         songs: { orderBy: { createdAt: "desc" }, select: { id: true, title: true, albumTitle: true, explicit: true, lyrics: true, durationSec: true, plays: true } },
         videos: { orderBy: { createdAt: "desc" }, select: { id: true, title: true, kind: true, isLive: true, views: true } },
         exclusives: { orderBy: { createdAt: "desc" }, select: { id: true, title: true, kind: true, price: true } },
@@ -62,7 +69,17 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     });
     if (!artist) return null;
 
-    const [followers, listeners, plays7, gifts, unlocks] = await Promise.all([
+    // Right after approval: set up the artist page first.
+    if (!artist.setupDone) {
+      return (
+        <div className="mx-auto max-w-xl">
+          <BackButton />
+          <ArtistSetupForm artist={{ id: artist.id, name: artist.name, genre: artist.genre, bio: artist.bio }} genres={MUSIC_GENRES} storageOn={storageOn} />
+        </div>
+      );
+    }
+
+    const [followers, listeners, plays7, gifts, unlocks, money, payouts, ledger] = await Promise.all([
       prisma.follow.count({ where: { artistId: id } }),
       prisma.playHistory.groupBy({ by: ["userId"], where: { artistId: id, playedAt: { gte: daysAgo(30) } } }),
       prisma.playHistory.count({ where: { artistId: id, playedAt: { gte: daysAgo(7) } } }),
@@ -70,7 +87,11 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       artist.exclusives.length
         ? prisma.unlock.groupBy({ by: ["itemId"], where: { itemId: { in: artist.exclusives.map((x) => "ex:" + x.id) } }, _count: { _all: true } })
         : Promise.resolve([] as { itemId: string; _count: { _all: number } }[]),
+      artistMoney(id),
+      tab === "payouts" ? prisma.payoutRequest.findMany({ where: { artistId: id }, orderBy: { createdAt: "desc" }, take: 30 }) : Promise.resolve([]),
+      tab === "payouts" ? prisma.artistLedger.findMany({ where: { artistId: id, kind: { in: ["GIFT", "UNLOCK", "ADJUSTMENT"] } }, orderBy: { createdAt: "desc" }, take: 40 }) : Promise.resolve([]),
     ]);
+    const banks = tab === "payouts" && !artist.payoutAccountNumber ? await listBanks() : [];
     const unlockCount = new Map(unlocks.map((u) => [u.itemId.slice(3), u._count._all]));
     const exclusiveCoins = artist.exclusives.reduce((n, x) => n + x.price * (unlockCount.get(x.id) ?? 0), 0);
     const giftCoins = gifts._sum.coins ?? 0;
@@ -101,13 +122,13 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             </div>
             <section className="panel-glow p-4">
               <h2 className="m-0 text-[17px] font-semibold text-white">Earnings</h2>
-              <p className="m-0 mt-1 text-[32px] font-bold leading-tight text-primary">{fmtCount(giftCoins + exclusiveCoins)} B-Coins</p>
-              <p className="m-0 text-[13px] font-light text-ink/80">≈ ₦{(giftCoins + exclusiveCoins).toLocaleString("en-US")} before Brisic&apos;s share</p>
+              <p className="m-0 mt-1 text-[32px] font-bold leading-tight text-primary">{naira(money.balanceKobo)}</p>
+              <p className="m-0 text-[13px] font-light text-ink/80">available to pay out · {naira(money.earnedKobo)} earned in total</p>
               <ul className="m-0 mt-3 flex list-none flex-col gap-1 p-0 text-[14px] text-ink/90">
                 <li>Gifts from fans: <b className="text-white">{fmtCount(giftCoins)} B</b> ({gifts._count} gifts)</li>
                 <li>Exclusive unlocks: <b className="text-white">{fmtCount(exclusiveCoins)} B</b> ({[...unlockCount.values()].reduce((a, b) => a + b, 0)} unlocks)</li>
               </ul>
-              <p className="m-0 mt-3 text-[12.5px] font-light text-muted">Payouts to your bank account open once Brisic switches on Paystack transfers. Your earnings are recorded from day one.</p>
+              <p className="m-0 mt-3 text-[12.5px] font-light text-muted">You keep {artistSharePercent()}% of what fans spend on you (1 B-Coin = ₦1). <Link href="/studio?tab=payouts" className="text-primary">Payouts →</Link></p>
             </section>
             <section>
               <h2 className="m-0 mb-2 text-[17px] font-semibold text-white">Your top songs</h2>
@@ -162,6 +183,60 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
             <section>
               <h2 className="m-0 mb-2 text-[17px] font-semibold text-white">Your merch ({artist.merch.length})</h2>
               <MerchAdminList items={artist.merch} />
+            </section>
+          </div>
+        )}
+
+        {tab === "payouts" && (
+          <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-2 gap-2.5">
+              <Stat label="Available" value={naira(money.balanceKobo)} />
+              <Stat label="Total earned" value={naira(money.earnedKobo)} sub={`${artistSharePercent()}% of fan spending`} />
+              <Stat label="Paid out" value={naira(money.paidKobo)} />
+              <Stat label="On its way" value={naira(money.pendingKobo)} />
+            </div>
+            {artist.payoutAccountNumber ? (
+              <section className="panel p-4">
+                <h3 className="m-0 mb-1 text-[16px] font-semibold text-white">Payout account</h3>
+                <p className="m-0 text-[14.5px] text-ink">{artist.payoutAccountName}</p>
+                <p className="m-0 text-[13.5px] text-muted">{artist.payoutBankName} · {maskAccount(artist.payoutAccountNumber)}</p>
+                <p className="m-0 mt-2 text-[12.5px] font-light text-muted">To change it, contact the Brisic team. For your safety, only an admin can change where your money goes.</p>
+              </section>
+            ) : (
+              <FirstPayoutAccountForm banks={banks} />
+            )}
+            <PayoutRequestForm availableKobo={money.balanceKobo} minNaira={payoutMinNaira()} disabled={artist.payoutAccountNumber ? undefined : "Add your payout account first."} />
+            <section>
+              <h3 className="m-0 mb-2 text-[16px] font-semibold text-white">Payout history</h3>
+              {!payouts.length ? <p className="m-0 text-[14px] font-light text-muted">No payouts yet.</p> : (
+                <ul className="panel m-0 list-none divide-y divide-white/5 p-1">
+                  {payouts.map((p) => (
+                    <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] font-semibold text-white">{naira(p.amountKobo)}</span>
+                        <span className="block truncate text-[12.5px] font-light text-muted">{timeAgo(p.createdAt)} · {p.bankName} {maskAccount(p.accountNumber)}{p.reference && p.status === "paid" ? ` · Ref ${p.reference}` : ""}{p.adminNote ? ` · ${p.adminNote}` : ""}</span>
+                      </span>
+                      <span className={`shrink-0 text-[13px] font-semibold ${STATUS[p.status]?.[1] ?? "text-muted"}`}>{STATUS[p.status]?.[0] ?? p.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section>
+              <h3 className="m-0 mb-2 text-[16px] font-semibold text-white">Recent earnings</h3>
+              {!ledger.length ? <p className="m-0 text-[14px] font-light text-muted">No earnings yet. Gifts and exclusive unlocks from fans show up here.</p> : (
+                <ul className="panel m-0 list-none divide-y divide-white/5 p-1">
+                  {ledger.map((l) => (
+                    <li key={l.id} className="flex items-center gap-3 px-3 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14.5px] text-ink">{l.note}</span>
+                        <span className="block text-[12.5px] font-light text-muted">{timeAgo(l.createdAt)} · {l.kind === "GIFT" ? "Gift" : l.kind === "UNLOCK" ? "Exclusive" : "Adjustment"}{l.coins ? ` · ${fmtCount(l.coins)} B` : ""}</span>
+                      </span>
+                      <span className="shrink-0 text-[14.5px] font-semibold text-primary">+{naira(l.amountKobo)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </div>
         )}

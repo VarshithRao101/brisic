@@ -40,6 +40,15 @@ export async function changePassword(current: string, next: string): Promise<Res
 export async function deleteAccount(confirmText: string): Promise<Result> {
   const userId = await requireUserId();
   if (String(confirmText ?? "").trim() !== "DELETE") return { ok: false, error: "Type DELETE to confirm." };
+  // Artists with money still owed to them can't delete (their earnings would be lost).
+  const artist = await prisma.artistProfile.findUnique({ where: { userId }, select: { id: true } });
+  if (artist) {
+    const [bal, open] = await Promise.all([
+      prisma.artistLedger.aggregate({ where: { artistId: artist.id }, _sum: { amountKobo: true } }),
+      prisma.payoutRequest.count({ where: { artistId: artist.id, status: { in: ["requested", "processing"] } } }),
+    ]);
+    if ((bal._sum.amountKobo ?? 0) > 0 || open > 0) return { ok: false, error: "You still have artist earnings or a payout in progress. Ask for your payout (or contact Brisic) before deleting your account." };
+  }
   // Everything that belongs to the user (likes, playlists, coins, sessions...) is removed by cascade.
   await prisma.user.delete({ where: { id: userId } }).catch(() => null);
   return { ok: true };

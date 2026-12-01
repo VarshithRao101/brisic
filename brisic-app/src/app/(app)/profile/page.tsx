@@ -7,7 +7,7 @@ import { SignOutButton } from "@/components/controls";
 import { Icon } from "@/components/icons";
 import { RowLink } from "@/components/ui";
 import { getAccess } from "@/lib/creators";
-import { OpenStudioButton } from "@/components/creator-button";
+import { OpenAdminButton, OpenStudioButton } from "@/components/creator-button";
 import { VerifyEmailBanner } from "@/components/account-clients";
 import { needsVerification } from "@/lib/verify-email";
 
@@ -22,6 +22,10 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     needsVerification(userId),
     searchParams,
   ]);
+  // Listeners see one way in to becoming an artist; artists and admins see their workspace.
+  const application = !access.role && !access.isAdmin
+    ? await prisma.artistApplication.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { status: true } })
+    : null;
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -66,7 +70,14 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
 
       <h2 className="m-0 mb-2 mt-6 text-[18px] font-semibold text-white">Settings</h2>
       <div className="flex flex-col gap-2">
+        {access.isAdmin && <OpenAdminButton />}
         {access.role && <OpenStudioButton role={access.role} />}
+        {!access.role && !access.isAdmin && (
+          <RowLink
+            href="/apply" icon="mic" title="Become a Brisic artist"
+            subtitle={application?.status === "pending" ? "Your application is in review" : application?.status === "rejected" ? "Update your application and apply again" : "Apply to upload your music and earn from fans"}
+          />
+        )}
         {!user.isPremium && (
           <Link href="/premium" className="panel-glow flex items-center gap-3.5 px-3 py-3">
             <Image src="/assets/crown.png" alt="" width={40} height={40} className="h-10 w-10 object-contain" />
@@ -77,7 +88,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <Icon name="chevron" size={18} className="text-primary" />
           </Link>
         )}
-        {access.isAdmin && <RowLink href="/admin" icon="users" title="Admin" subtitle="Invite artists and podcasters" />}
         <RowLink href="/settings" icon="settings" title="Player color & Settings" subtitle="Change the player color, home style and playback" />
         <RowLink href="/info/account" icon="user" title="Account" subtitle="Email, password, username" />
         <RowLink href="/notifications" icon="bell" title="Notifications" subtitle="Gifts, releases and updates" />
