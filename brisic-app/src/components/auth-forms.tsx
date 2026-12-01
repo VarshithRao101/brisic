@@ -108,7 +108,7 @@ export function AuthFrame({ heading, children }: { heading: string; children: Re
           <p className="m-0 mt-1 text-[14.5px] font-light text-accent">Music that understands you.</p>
         </div>
         {children}
-        <p className="m-0 mt-5 text-center text-xs font-light leading-relaxed text-[#6f8c7b]">By continuing you agree to Brisic&apos;s Terms and Privacy Policy.</p>
+        <p className="m-0 mt-5 text-center text-xs font-light leading-relaxed text-[#6f8c7b]">By continuing you agree to Brisic&apos;s <Link href="/terms" className="underline">Terms</Link> and <Link href="/privacy" className="underline">Privacy Policy</Link>.</p>
       </div>
       <Link href="/download" className="mt-5 inline-flex items-center gap-2 text-[14px] text-muted hover:text-ink">
         <Icon name="download" size={17} /> Get the Brisic app
