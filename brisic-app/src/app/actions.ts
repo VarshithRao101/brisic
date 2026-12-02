@@ -334,6 +334,10 @@ export async function searchLive(query: string) {
 
 // ---------- Paystack: buy B-Coins ----------
 
+/** Paystack needs a real-looking email for the receipt; accounts without one get a placeholder. */
+const payEmail = (email: string | null | undefined, userId: string) =>
+  email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) && !/\.(test|local|localhost|example|invalid)$/i.test(email) ? email : `${userId}@users.brisic.app`;
+
 /** Opens a Paystack checkout for a B-Coin bundle. Coins are added later, once Paystack confirms. */
 export async function startCoinPurchase(coins: number, method: string): Promise<Result<{ url: string }>> {
   const userId = await requireUserId();
@@ -345,7 +349,7 @@ export async function startCoinPurchase(coins: number, method: string): Promise<
 
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
   // Paystack needs an email for the receipt; accounts without one (some Facebook sign-ins) get a placeholder.
-  const email = user?.email || `${userId}@users.brisic.app`;
+  const email = payEmail(user?.email, userId);
   const reference = newReference();
   const amountKobo = pack.priceNaira * 100;
   await prisma.payment.create({ data: { reference, userId, kind: "COINS", coins: pack.coins, amountKobo } });
@@ -373,7 +377,7 @@ export async function startPremiumPurchase(yearly: boolean): Promise<Result<{ ur
   const limit = await hit("pay:" + userId, 10, 600);
   if (!limit.ok) return { ok: false, error: `Too many checkouts. Try again in ${waitText(limit.retryAfterSec)}.` };
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
-  const email = user?.email || `${userId}@users.brisic.app`;
+  const email = payEmail(user?.email, userId);
   const reference = newReference();
   const amountKobo = premiumPriceNaira(!!yearly) * 100;
   const months = yearly ? 12 : 1;
