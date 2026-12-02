@@ -48,11 +48,10 @@ function Bars() {
 
 /**
  * Brisic AI sheet opened from the centre button of the bottom bar.
- * "Ask" turns speech (or typing) into music picks; "Identify" explains song recognition status.
+ * Turns speech (or typing) into music picks from Brisic.
  */
 export function VoiceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const player = usePlayer();
-  const [mode, setMode] = useState<"ask" | "identify">("ask");
   const [phase, setPhase] = useState<Phase>("idle");
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
@@ -121,7 +120,6 @@ export function VoiceSheet({ open, onClose }: { open: boolean; onClose: () => vo
   useEffect(() => {
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMode("ask");
     if (supported) listen();
     else setPhase("idle");
     return stop;
@@ -157,30 +155,7 @@ export function VoiceSheet({ open, onClose }: { open: boolean; onClose: () => vo
           </button>
         </div>
 
-        <div className="mt-3 flex justify-center gap-2">
-          <button type="button" aria-pressed={mode === "ask"} className="chip" onClick={() => { setMode("ask"); if (supported) listen(); }}>
-            <Icon name="mic" size={15} /> Ask
-          </button>
-          <button type="button" aria-pressed={mode === "identify"} className="chip" onClick={() => { stop(); setMode("identify"); setPhase("idle"); }}>
-            <Icon name="wave" size={15} /> Identify a song
-          </button>
-        </div>
-
-        {mode === "identify" ? (
-          <div className="mt-6 flex flex-col items-center text-center">
-            <span className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-primary text-primary" style={{ animation: "brisicPulse 2.4s ease-in-out infinite" }}>
-              <Icon name="wave" size={42} />
-            </span>
-            <p className="m-0 mt-5 text-[18px] font-semibold text-white">Song recognition is almost here</p>
-            <p className="m-0 mt-2 max-w-sm text-[14px] font-light text-muted">
-              Naming the song playing around you needs a song-recognition service, which Brisic is adding soon.
-              Until then, say or type the song or artist and Brisic AI will find it.
-            </p>
-            <button type="button" className="btn btn-primary mt-5" onClick={() => { setMode("ask"); if (supported) listen(); }}>
-              <Icon name="mic" size={18} /> Say the song name
-            </button>
-          </div>
-        ) : (
+        {(
           <>
             <p className="m-0 mt-4 text-center text-[14.5px] text-accent">{status}</p>
             {phase === "listening" && <Bars />}

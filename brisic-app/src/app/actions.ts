@@ -210,12 +210,12 @@ export async function sendGift(artistId: string, giftId: string, quantity: numbe
   const paid = await spend(userId, total, "GIFT", `${qty} × ${gift.name} to ${artist.name}`, async (tx) => {
     const g = await tx.gift.create({ data: { userId, artistId: artist.id, artistName: artist.name, giftId: gift.id, giftName: gift.name, quantity: qty, coins: total, message: msg || null } });
     await tx.notification.create({ data: { userId, title: "Gift sent", body: `You sent ${qty} × ${gift.name} to ${artist.name}.`, href: `/artist/${artist.id}` } });
-    const owner = await tx.artistProfile.findUnique({ where: { id: artist.id }, select: { userId: true } });
+    const owner = await tx.artistProfile.findUnique({ where: { id: artist.id }, select: { userId: true, user: { select: { settings: true } } } });
     const me = await tx.user.findUnique({ where: { id: userId }, select: { name: true, username: true } });
     if (owner) {
       // The artist's share goes to their earnings.
       await creditArtist(tx, { artistId: artist.id, kind: "GIFT", coins: total, note: `${qty} × ${gift.name} from ${me?.name || me?.username || "a fan"}`, refId: g.id });
-      await tx.notification.create({
+      if (readSettings(owner.user.settings).notifyGifts) await tx.notification.create({
         data: { userId: owner.userId, title: "You got a gift", body: `${me?.name || me?.username || "A fan"} sent you ${qty} × ${gift.name} (${total} B)${msg ? `: "${msg}"` : "."}`, href: "/studio" },
       });
     }
@@ -230,7 +230,7 @@ export async function unlockExclusive(exclusiveId: string): Promise<Result<{ bal
   const userId = await requireUserId();
   const lim = await hit("coins:" + userId, 20, 60);
   if (!lim.ok) return { ok: false, error: `Slow down a little. Try again in ${waitText(lim.retryAfterSec)}.` };
-  const item = await prisma.exclusive.findUnique({ where: { id: str(exclusiveId, 40) }, select: { id: true, title: true, price: true, artist: { select: { id: true, name: true, userId: true } } } });
+  const item = await prisma.exclusive.findUnique({ where: { id: str(exclusiveId, 40) }, select: { id: true, title: true, price: true, artist: { select: { id: true, name: true, userId: true, user: { select: { settings: true } } } } } });
   if (!item) return { ok: false, error: "That item is no longer available." };
   const itemId = "ex:" + item.id;
 
@@ -239,7 +239,7 @@ export async function unlockExclusive(exclusiveId: string): Promise<Result<{ bal
     const paid = await spend(userId, item.price, "UNLOCK", `Unlocked "${item.title}" from ${item.artist.name}`, async (tx) => {
       const u = await tx.unlock.create({ data: { userId, itemId } });
       await creditArtist(tx, { artistId: item.artist.id, kind: "UNLOCK", coins: item.price, note: `Unlock: ${item.title}`, refId: u.id });
-      await tx.notification.create({ data: { userId: item.artist.userId, title: "A fan unlocked your exclusive", body: `"${item.title}" (+${item.price} B)`, href: "/studio" } });
+      if (readSettings(item.artist.user.settings).notifyGifts) await tx.notification.create({ data: { userId: item.artist.userId, title: "A fan unlocked your exclusive", body: `"${item.title}" (+${item.price} B)`, href: "/studio" } });
     });
     if (!paid) return { ok: false, error: "Not enough B-Coins." };
   }
@@ -387,4 +387,20 @@ export async function startPremiumPurchase(yearly: boolean): Promise<Result<{ ur
     await prisma.payment.update({ where: { reference }, data: { status: "failed" } });
     return { ok: false, error: "Could not open Paystack. Try again in a moment." };
   }
+}
+
+/** Similar songs to keep playing when the queue ends: same artist and genre first, most played. */
+export async function fetchAutoplayTracks(lastTrackId: string, exclude: string[]) {
+  await requireUserId();
+  const id = str(lastTrackId, 60);
+  const songId = id.startsWith("s-") ? id.slice(2) : null;
+  const seen = new Set(exclude.slice(0, 300).map((x) => (x.startsWith("s-") ? x.slice(2) : x)));
+  const last = songId ? await prisma.song.findUnique({ where: { id: songId }, select: { artistId: true, artist: { select: { genre: true } } } }) : null;
+  const where = last
+    ? { OR: [{ artistId: last.artistId }, { artist: { genre: { equals: last.artist.genre, mode: "insensitive" as const } } }], id: { notIn: [...seen] } }
+    : { id: { notIn: [...seen] } };
+  let rows = await prisma.song.findMany({ where, orderBy: [{ plays: "desc" }, { createdAt: "desc" }], take: 30, select: { id: true } });
+  if (!rows.length) rows = await prisma.song.findMany({ where: { id: { notIn: [...seen] } }, orderBy: { plays: "desc" }, take: 30, select: { id: true } });
+  const picked = rows.sort(() => Math.random() - 0.5).slice(0, 10).map((r) => "s-" + r.id);
+  return catalog.getTracksByIds(picked);
 }

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getUserId } from "@/lib/session";
 import { BackButton } from "@/components/controls";
 import { PageTitle } from "@/components/ui";
+import { CONTACT_EMAIL } from "@/components/legal-page";
 
 const TOPICS: Record<string, { title: string; subtitle: string; items: [string, string][] }> = {
   account: {
@@ -32,7 +33,8 @@ const TOPICS: Record<string, { title: string; subtitle: string; items: [string, 
       ["How do I make a playlist?", "Open Library and tap New playlist. To add songs, open the menu on any song and choose Add to playlist."],
       ["What are B-Coins?", "B-Coins are the in-app coins you use to send gifts to artists and to unlock exclusive content."],
       ["How do I send a gift?", "Open an artist, tap Support, choose Send a gift, pick a gift, add an optional message and send it."],
-      ["How do I get Premium?", "Open Profile and tap Go Premium to see the plans. Checkout opens when payments go live."],
+      ["How do I get Premium?", "Open Profile and tap Go Premium. You pay once with Paystack for 1 or 12 months; it doesn't renew by itself. Premium lets you save songs to listen offline."],
+      ["How do I become a Brisic artist?", "Open Profile and tap Become a Brisic artist. Fill in the form with your music links and the bank account for your earnings. The Brisic team reviews it and you'll get a notification."],
       ["How do I get the app?", "Open Profile and tap Get the app. You can install Brisic to your home screen today; the Android app follows."],
     ],
   },
@@ -70,7 +72,7 @@ export default async function InfoPage({ params }: { params: Promise<{ topic: st
       </div>
       <div className="panel mt-5 p-4 text-center">
         <p className="m-0 text-[15.5px] font-semibold text-white">Still need help?</p>
-        <p className="m-0 mt-1 text-[13.5px] font-light text-muted">A support contact will be listed here before launch.</p>
+        <p className="m-0 mt-1 text-[13.5px] font-light text-muted">Email us at <a href={`mailto:${CONTACT_EMAIL}`} className="text-primary">{CONTACT_EMAIL}</a> and we&apos;ll get back to you.</p>
       </div>
     </div>
   );

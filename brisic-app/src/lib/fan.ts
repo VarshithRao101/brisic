@@ -38,11 +38,10 @@ export const PREMIUM_PLANS = [
 ] as const;
 
 export const PREMIUM_PERKS = [
-  "Ad-free listening",
-  "Offline downloads in the app",
-  "High-quality audio",
-  "Skip as much as you like",
-  "Early access to exclusive drops",
+  "Save songs and listen offline, without data",
+  "No ads, ever",
+  "Premium badge on your profile",
+  "Your money supports Brisic and its artists",
 ];
 
 // [country, monthly USD for Individual, currency prefix, local units per USD]

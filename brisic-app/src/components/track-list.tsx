@@ -166,6 +166,11 @@ export function TrackList({
                     <button role="menuitem" type="button" className="block w-full border-0 bg-transparent px-4 py-2.5 text-left text-[14.5px] text-ink hover:bg-white/5" onClick={() => { p.enqueue(t); setMenu(null); }}>Add to queue</button>
                     {plain && <button role="menuitem" type="button" className="block w-full border-0 bg-transparent px-4 py-2.5 text-left text-[14.5px] text-ink hover:bg-white/5" onClick={() => { lib.toggleLike(t); setMenu(null); }}>{likedNow ? "Remove from Liked Songs" : "Add to Liked Songs"}</button>}
                     <button role="menuitem" type="button" className="block w-full border-0 bg-transparent px-4 py-2.5 text-left text-[14.5px] text-ink hover:bg-white/5" onClick={() => { setPicking(t); setMenu(null); }}>Add to playlist</button>
+                    {t.streamUrl && (lib.isPremium ? (
+                      <button role="menuitem" type="button" className="block w-full border-0 bg-transparent px-4 py-2.5 text-left text-[14.5px] text-ink hover:bg-white/5" onClick={() => { void lib.toggleOffline(t); setMenu(null); }}>{lib.offline.has(t.id) ? "Remove from offline" : "Save for offline"}</button>
+                    ) : (
+                      <Link role="menuitem" href="/premium" className="block px-4 py-2.5 text-[14.5px] text-ink hover:bg-white/5">Save for offline <span className="text-[12px] text-[#f2c94c]">Premium</span></Link>
+                    ))}
                     <Link role="menuitem" href={`/artist/${t.artistId}`} className="block px-4 py-2.5 text-[14.5px] text-ink hover:bg-white/5">Go to artist</Link>
                     {t.albumId && <Link role="menuitem" href={`/album/${t.albumId}`} className="block px-4 py-2.5 text-[14.5px] text-ink hover:bg-white/5">Go to album</Link>}
                     {onRemove && (

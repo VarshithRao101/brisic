@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Track } from "@/lib/catalog/types";
-import { addToPlaylist, createPlaylist, recordPlay, setFollowing, setLiked } from "@/app/actions";
+import { clearSaved, isSaved, offlineSupported, offlineUrl, removeSong, saveSong, savedSongs } from "@/lib/offline";
+import { addToPlaylist, createPlaylist, recordPlay, setFollowing, setLiked, fetchAutoplayTracks } from "@/app/actions";
 
 const snapOf = (t: Track) => ({ id: t.id, title: t.title, artistId: t.artistId, artistName: t.artistName, durationSec: t.durationSec });
 
@@ -18,6 +19,9 @@ export type LibraryInitial = {
   followed: string[];
   playlists: { id: string; name: string }[];
   coins: number;
+  isPremium: boolean;
+  /** Playback settings from Settings (fade, preload next, autoplay similar). */
+  playback: { crossfade: boolean; gapless: boolean; autoplay: boolean };
 };
 
 type Library = {
@@ -30,6 +34,10 @@ type Library = {
   toggleFollow: (artistId: string, artistName: string) => void;
   newPlaylist: (name: string) => Promise<{ id: string; name: string } | null>;
   addTo: (playlistId: string, t: Track) => Promise<void>;
+  isPremium: boolean;
+  /** Song ids saved on this phone for offline listening (Premium). */
+  offline: Set<string>;
+  toggleOffline: (t: Track) => Promise<void>;
 };
 const LibraryCtx = createContext<Library | null>(null);
 export const useLibrary = () => {
@@ -141,6 +149,25 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
     return { id: r.id, name: r.name };
   }, [showToast]);
 
+  // Offline listening (Premium): which songs are saved on this phone.
+  const [offline, setOffline] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    const load = () => setOffline(new Set(savedSongs().map((s) => s.id)));
+    load();
+    // Premium ended: free the space the saved songs used.
+    if (!initial.isPremium && savedSongs().length) void clearSaved();
+    window.addEventListener("brisic-offline-change", load);
+    return () => window.removeEventListener("brisic-offline-change", load);
+  }, [initial.isPremium]);
+  const toggleOffline = useCallback(async (t: Track) => {
+    if (!initial.isPremium) { showToast("Saving songs for offline is a Premium perk"); return; }
+    if (!offlineSupported()) { showToast("This browser can't save songs for offline"); return; }
+    if (isSaved(t.id)) { await removeSong(t.id); showToast("Removed from offline"); return; }
+    showToast("Saving for offline…");
+    const ok = await saveSong(t).catch(() => false);
+    showToast(ok ? "Saved. It plays without data." : "Couldn't save it. Check your connection and space.");
+  }, [initial.isPremium, showToast]);
+
   const addTo = useCallback(async (playlistId: string, t: Track) => {
     const r = await addToPlaylist(playlistId, snapOf(t)).catch(() => null);
     showToast(r?.ok ? "Added to playlist" : "Could not add to the playlist.");
@@ -155,6 +182,10 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
   const [repeat, setRepeat] = useState<"off" | "all" | "one">("off");
   const [volume, setVolume] = useState(1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preloadRef = useRef<HTMLAudioElement | null>(null);
+  const fading = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pb = initial.playback;
+  const [loadingMore, setLoadingMore] = useState(false);
   const restored = useRef(false);
   const current = queue[index] ?? null;
   const streamUrl = current?.streamUrl ?? null;
@@ -191,10 +222,21 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
       setIndex(index + 1);
     } else if (repeat === "all") {
       setIndex(0);
+    } else if (pb.autoplay && !loadingMore && queue[index]) {
+      // Queue finished: keep going with similar songs from Brisic.
+      setLoadingMore(true);
+      fetchAutoplayTracks(queue[index].id, queue.map((t) => t.id))
+        .then((more) => {
+          if (!more.length) { setPlaying(false); return; }
+          setQueue((q) => [...q, ...more]);
+          setIndex(index + 1);
+        })
+        .catch(() => setPlaying(false))
+        .finally(() => setLoadingMore(false));
     } else {
       setPlaying(false);
     }
-  }, [queue.length, shuffle, index, repeat]);
+  }, [queue, shuffle, index, repeat, pb.autoplay, loadingMore]);
 
   /** A song reached its end on its own: repeat it, or move on. */
   const finished = useCallback(() => {
@@ -224,7 +266,13 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
       audioRef.current = a;
     }
     const a = audioRef.current;
-    const onTime = () => setPosition(a.currentTime);
+    const onTime = () => {
+      setPosition(a.currentTime);
+      if (pb.crossfade && a.duration && isFinite(a.duration)) {
+        const left = a.duration - a.currentTime;
+        if (left < 3 && !fading.current) a.volume = Math.max(0, volume * (left / 3));
+      }
+    };
     const onEnd = () => finished();
     a.addEventListener("timeupdate", onTime);
     a.addEventListener("ended", onEnd);
@@ -232,10 +280,10 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
       a.removeEventListener("timeupdate", onTime);
       a.removeEventListener("ended", onEnd);
     };
-  }, [finished]);
+  }, [finished, pb.crossfade, volume]);
 
   useEffect(() => {
-    if (audioRef.current) audioRef.current.volume = volume;
+    if (audioRef.current && !fading.current) audioRef.current.volume = volume;
   }, [volume]);
 
   useEffect(() => {
@@ -246,20 +294,50 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
       a.removeAttribute("src");
       return;
     }
-    if (a.src !== streamUrl) a.src = streamUrl;
-    if (playing) a.play().catch(() => setPlaying(false));
-    else a.pause();
-  }, [streamUrl, playing, current?.id]);
+    const fresh = a.dataset.track !== current?.id;
+    if (fresh) {
+      a.dataset.track = current?.id ?? "";
+      if (current && offline.has(current.id)) {
+        const id = current.id;
+        void offlineUrl(id).then((u) => { if (a.dataset.track === id) { a.src = u ?? streamUrl; if (playing) a.play().catch(() => setPlaying(false)); } });
+        return;
+      }
+      a.src = streamUrl;
+    }
+    if (playing) {
+      if (fresh && pb.crossfade) {
+        if (fading.current) clearInterval(fading.current);
+        a.volume = 0;
+        let step = 0;
+        fading.current = setInterval(() => {
+          step++;
+          a.volume = Math.min(volume, (volume * step) / 20);
+          if (step >= 20 && fading.current) { clearInterval(fading.current); fading.current = null; }
+        }, 100);
+      } else if (fresh) {
+        a.volume = volume;
+      }
+      a.play().catch(() => setPlaying(false));
+    } else a.pause();
+  }, [streamUrl, playing, current, pb.crossfade, volume, offline]);
 
-  // Simulated progress while there is no audio source: tick once a second, advance at the end.
+  // "Load the next song early": start downloading the next song while this one plays.
+  const nextUrl = queue[index + 1]?.streamUrl ?? null;
+  useEffect(() => {
+    if (!pb.gapless || !nextUrl || !playing) return;
+    if (!preloadRef.current) preloadRef.current = new Audio();
+    const pre = preloadRef.current;
+    pre.preload = "auto";
+    if (!pre.src.endsWith(nextUrl)) { pre.src = nextUrl; pre.load(); }
+  }, [pb.gapless, nextUrl, playing]);
+
+  // A song without an audio file (e.g. removed by the artist) is skipped instead of faked.
   useEffect(() => {
     if (!playing || !current || streamUrl) return;
-    const id = setTimeout(() => {
-      if (position + 1 >= current.durationSec) finished();
-      else setPosition(position + 1);
-    }, 1000);
+    const title = current.title;
+    const id = setTimeout(() => { showToast(`"${title}" isn't available any more`); next(); }, 300);
     return () => clearTimeout(id);
-  }, [playing, current, streamUrl, position, finished]);
+  }, [playing, current, streamUrl, next, showToast]);
 
   // Listening history + lock-screen metadata.
   const lastRecorded = useRef("");
@@ -308,8 +386,8 @@ export function AppState({ initial, children }: { initial: LibraryInitial; child
   }), [queue, index, current, playing, position, shuffle, repeat, volume, streamUrl, next, prev, showToast]);
 
   const library = useMemo<Library>(
-    () => ({ liked, followed, playlists, coins, setCoins, toggleLike, toggleFollow, newPlaylist, addTo }),
-    [liked, followed, playlists, coins, toggleLike, toggleFollow, newPlaylist, addTo],
+    () => ({ liked, followed, playlists, coins, setCoins, toggleLike, toggleFollow, newPlaylist, addTo, isPremium: initial.isPremium, offline, toggleOffline }),
+    [liked, followed, playlists, coins, toggleLike, toggleFollow, newPlaylist, addTo, initial.isPremium, offline, toggleOffline],
   );
 
   return (

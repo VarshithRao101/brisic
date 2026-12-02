@@ -25,6 +25,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         followed: follows.map((f) => f.artistId),
         playlists,
         coins: user.coins,
+        isPremium: user.isPremium,
+        playback: { crossfade: settings.crossfade, gapless: settings.gapless, autoplay: settings.autoplay },
       }}
     >
       <AppShell

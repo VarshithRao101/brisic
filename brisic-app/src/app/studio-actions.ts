@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { readSettings } from "@/lib/settings";
 import { requireUserId } from "@/lib/session";
 import { isAdminEmail, slugify, type CreatorRole } from "@/lib/creators";
 import { hit, waitText } from "@/lib/rate-limit";
@@ -126,8 +127,10 @@ const ownsKey = (key: string, prefix: string) => key.startsWith(prefix + "/") &&
 
 /** Tells everyone following an artist (newest 2,000 followers) about a release or a live. */
 async function notifyFollowers(artistId: string, title: string, body: string, href: string) {
-  const fans = await prisma.follow.findMany({ where: { artistId }, select: { userId: true }, orderBy: { createdAt: "desc" }, take: 2000 });
-  if (fans.length) await prisma.notification.createMany({ data: fans.map((f) => ({ userId: f.userId, title: str(title, 120), body: str(body, 200), href })) });
+  const fans = await prisma.follow.findMany({ where: { artistId }, select: { userId: true, user: { select: { settings: true } } }, orderBy: { createdAt: "desc" }, take: 2000 });
+  // Only fans who keep "New releases" on in Settings.
+  const wanted = fans.filter((f) => readSettings(f.user.settings).notifyReleases);
+  if (wanted.length) await prisma.notification.createMany({ data: wanted.map((f) => ({ userId: f.userId, title: str(title, 120), body: str(body, 200), href })) });
 }
 
 // ---------- Artists ----------

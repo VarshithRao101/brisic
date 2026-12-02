@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { startPremiumPurchase, type ProfileState, updateProfile, updateSettings } from "@/app/actions";
 import { changePassword, deleteAccount, removeAvatar, resendVerification, uploadAvatar } from "@/app/account-actions";
-import { HOME_STYLES, LANGUAGES, PLAYER_COLORS, QUALITIES, playerFilter, type Settings } from "@/lib/settings";
+import { HOME_STYLES, PLAYER_COLORS, playerFilter, type Settings } from "@/lib/settings";
 import { PREMIUM_PERKS, PREMIUM_PLANS, PREMIUM_REGIONS } from "@/lib/fan";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/app-state";
@@ -214,20 +214,6 @@ function Toggle({ label, sub, on, onChange }: { label: string; sub: string; on: 
   );
 }
 
-function Choice({ label, sub, value, options, onChange }: { label: string; sub: string; value: string; options: readonly string[]; onChange: (v: string) => void }) {
-  return (
-    <label className="flex items-center gap-3 px-3 py-3">
-      <span className="min-w-0 flex-1">
-        <span className="block text-[15.5px] font-medium text-ink">{label}</span>
-        <span className="block text-[13px] font-light text-muted">{sub}</span>
-      </span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-10 rounded-full border border-line bg-[#0b1a11] px-3 text-[14px] text-ink">
-        {options.map((o) => <option key={o}>{o}</option>)}
-      </select>
-    </label>
-  );
-}
-
 export function SettingsForm({ initial }: { initial: Settings }) {
   const router = useRouter();
   const toast = useToast();
@@ -320,35 +306,21 @@ export function SettingsForm({ initial }: { initial: Settings }) {
 
       <h2 className={heading}>Playback</h2>
       <div className={group}>
-        <Toggle label="Crossfade songs" sub="Fade between tracks" on={s.crossfade} onChange={(v) => save({ crossfade: v })} />
-        <Toggle label="Gapless playback" sub="No pause between songs" on={s.gapless} onChange={(v) => save({ gapless: v })} />
-        <Toggle label="Autoplay similar music" sub="Keep playing when your queue ends" on={s.autoplay} onChange={(v) => save({ autoplay: v })} />
-        <Toggle label="Normalize volume" sub="Same loudness for every song" on={s.normalize} onChange={(v) => save({ normalize: v })} />
-      </div>
-
-      <h2 className={heading}>Audio quality</h2>
-      <div className={group}>
-        <Choice label="Streaming quality" sub="Higher quality uses more data" value={s.streamingQuality} options={QUALITIES} onChange={(v) => save({ streamingQuality: v })} />
-        <Choice label="Download quality" sub="Quality of music saved in the app" value={s.downloadQuality} options={QUALITIES} onChange={(v) => save({ downloadQuality: v })} />
-        <Toggle label="Data saver" sub="Lower quality on mobile data" on={s.dataSaver} onChange={(v) => save({ dataSaver: v })} />
-        <Toggle label="Download over Wi-Fi only" sub="Save your mobile data" on={s.wifiOnly} onChange={(v) => save({ wifiOnly: v })} />
+        <Toggle label="Fade between songs" sub="The song fades out at the end and the next one fades in" on={s.crossfade} onChange={(v) => save({ crossfade: v })} />
+        <Toggle label="Load the next song early" sub="Less waiting between songs (uses a little more data)" on={s.gapless} onChange={(v) => save({ gapless: v })} />
+        <Toggle label="Autoplay similar music" sub="Keep playing similar songs when your queue ends" on={s.autoplay} onChange={(v) => save({ autoplay: v })} />
       </div>
 
       <h2 className={heading}>Notifications</h2>
       <div className={group}>
-        <Toggle label="New releases" sub="Songs from artists you follow" on={s.notifyReleases} onChange={(v) => save({ notifyReleases: v })} />
-        <Toggle label="Community parties" sub="When a party starts" on={s.notifyParty} onChange={(v) => save({ notifyParty: v })} />
-        <Toggle label="Gifts and messages" sub="Gift receipts and artist messages" on={s.notifyGifts} onChange={(v) => save({ notifyGifts: v })} />
+        <Toggle label="New releases" sub="New songs, exclusives and lives from artists you follow" on={s.notifyReleases} onChange={(v) => save({ notifyReleases: v })} />
+        <Toggle label="Gifts" sub="When a fan sends you a gift or unlocks your exclusive (artists)" on={s.notifyGifts} onChange={(v) => save({ notifyGifts: v })} />
       </div>
 
-      <h2 className={heading}>Privacy and language</h2>
+      <h2 className={heading}>Privacy</h2>
       <div className={group}>
         <Toggle label="Private session" sub="Songs you play are not added to your history" on={s.privateSession} onChange={(v) => save({ privateSession: v })} />
-        <Choice label="Language" sub="More languages arrive as translations are added" value={s.language} options={LANGUAGES} onChange={(v) => save({ language: v })} />
       </div>
-      <p className="mt-4 text-[12.5px] font-light text-muted">
-        Player color and Private session apply now. Playback, quality and language choices are saved to your account and take effect as audio and translations are connected.
-      </p>
     </div>
   );
 }

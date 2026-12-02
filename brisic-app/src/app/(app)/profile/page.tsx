@@ -41,7 +41,10 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           )}
         </span>
         <h1 className="m-0 mt-3 max-w-full truncate text-[24px] font-semibold text-white">{user.displayName}</h1>
-        <p className="m-0 text-[14px] font-light text-muted">@{user.handle}{user.isPremium ? " · Premium" : ""}</p>
+        <p className="m-0 flex items-center gap-2 text-[14px] font-light text-muted">
+          @{user.handle}
+          {user.isPremium && <span className="inline-flex items-center gap-1 rounded-full bg-[#f2c94c]/15 px-2 py-0.5 text-[12px] font-semibold text-[#f2c94c]"><Image src="/assets/crown.png" alt="" width={14} height={14} className="h-3.5 w-3.5 object-contain" /> Premium</span>}
+        </p>
         {user.bio && <p className="m-0 mt-2 max-w-md text-[14px] font-light text-ink/90">{user.bio}</p>}
         <Link href="/profile/edit" className="btn btn-sm mt-3 !px-5">Edit Profile</Link>
       </div>

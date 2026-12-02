@@ -9,9 +9,9 @@ export const metadata = { title: "Get the app — Brisic" };
 const APK_URL = process.env.NEXT_PUBLIC_APK_URL;
 
 const PERKS = [
-  ["Offline downloads", "Save songs and listen without data."],
-  ["Background play", "Keep the music going with the screen off."],
-  ["Faster and full screen", "Opens from your home screen like any app."],
+  ["On your home screen", "Opens full screen like any app, straight from your home screen."],
+  ["Keeps playing", "Music carries on with the screen off, with controls on your lock screen."],
+  ["Offline with Premium", "Premium members save songs and listen without data."],
 ] as const;
 
 export default function DownloadPage() {

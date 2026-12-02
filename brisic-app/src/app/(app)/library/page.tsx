@@ -65,6 +65,15 @@ export default async function LibraryPage() {
         </span>
       </Link>
 
+      <Link href="/offline" className="panel mt-4 flex items-center gap-3.5 px-4 py-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"><Icon name="download" size={20} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15.5px] font-medium text-white">Saved for offline</span>
+          <span className="block text-[13px] font-light text-ink/75">Songs on this phone that play without data · Premium</span>
+        </span>
+        <Icon name="chevron" size={18} className="text-primary" />
+      </Link>
+
       {recent.length > 0 && (
         <Section title="Recently Played" href="/library/history">
           <Shelf>{recent.map((t, i) => <TrackCard key={t.id} tracks={recent} index={i} />)}</Shelf>

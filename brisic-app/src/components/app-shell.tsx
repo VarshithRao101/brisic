@@ -89,7 +89,7 @@ function AppBanner() {
       </span>
       <div className="min-w-0 flex-1 leading-tight">
         <p className="m-0 truncate text-[14px] font-semibold text-white">Brisic is better in the app</p>
-        <p className="m-0 truncate text-[12px] font-light text-muted">Offline downloads and background play</p>
+        <p className="m-0 truncate text-[12px] font-light text-muted">Home screen, lock-screen controls, offline with Premium</p>
       </div>
       <Link href="/download" className="btn btn-primary btn-sm shrink-0">Get app</Link>
     </div>
@@ -193,11 +193,20 @@ function TabLink({ href, label, icon, on }: { href: string; label: string; icon:
   );
 }
 
+/** Registers the service worker that keeps Brisic (and saved songs) usable offline. */
+function useServiceWorker() {
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
+}
+
 export function AppShell({
   user, unread, playerColor, homeStyle, children,
 }: {
   user: ShellUser; unread: number; playerColor: string; homeStyle: string; children: ReactNode;
 }) {
+  useServiceWorker();
   const path = usePathname();
   const router = useRouter();
   const lib = useLibrary();

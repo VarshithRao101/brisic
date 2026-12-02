@@ -119,15 +119,20 @@ The login and sign-up pages show Google, Apple and Facebook. Apple and Facebook 
 - **Apple:** needs an Apple Developer account (paid). Create a **Services ID** with Sign in with Apple, domain `brisic.netlify.app`, return URL `https://brisic.netlify.app/api/auth/callback/apple`, and a Sign in with Apple **key**. Set `AUTH_APPLE_ID` (the Services ID) and `AUTH_APPLE_SECRET` (the client-secret JWT made from the key; it expires every 6 months, so regenerate it).
 Until then those buttons say the option is being set up.
 
+## Offline listening (Premium)
+Premium members can choose **Save for offline** in any song's menu. The song is downloaded once into the phone's browser storage and plays from there with no data, including from **Library → Saved for offline** (`/offline`), which opens even with no connection (the service worker `public/sw.js` keeps it). Saved songs are removed if Premium ends. The player uses the saved copy automatically.
+
+## Settings that work
+Player colour, home style, **Fade between songs**, **Load the next song early**, **Autoplay similar music** (continues with songs of the same artist/genre when the queue ends), notification choices (**New releases**, **Gifts**) and **Private session**. Options Brisic can't honour yet (audio quality levels, data saver, languages, volume normalising) were removed rather than shown as fake switches.
+
 ## Turning on password-reset emails
 Create a free account at resend.com, verify a domain, then add `RESEND_API_KEY` and `EMAIL_FROM` (e.g. `Brisic <noreply@yourdomain.com>`) to Netlify's environment variables and redeploy. Until then "Forgot password?" is hidden on the live site.
 
 ## Not live yet
 - **Song uploads in production:** need the Neon storage bucket (see above). YouTube videos and lives work without it.
 - **Payments:** B-Coin bundles and Premium go live with `PAYSTACK_SECRET_KEY` (above). Merch checkout inside Brisic is not built (artists link their own store).
-- **Premium perks:** Premium is sold and tracked, but nothing in the app is locked behind it yet (no ads exist, and offline downloads need the APK).
 - **Smarter AI recommendations and song recognition:** Brisic AI matches genres, moods and names from the catalog; recognising a song playing nearby needs a recognition service.
-- **Offline downloads:** need the Android app (APK).
+- **Android app (APK):** the installable web app covers home screen, lock-screen controls and offline saves; a Play Store app is separate work.
 
 ## Deploy (Netlify)
 `netlify.toml` at the repo root sets the base directory (`brisic-app`), Node 22, the build command (`npm run build:deploy`, which also applies database migrations), the Next.js runtime plugin and the secret-scan exceptions. Every push to `main` on `VarshithRao101/brisic` redeploys.

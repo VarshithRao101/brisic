@@ -154,7 +154,7 @@ const bars = (seed: string) => Array.from({ length: 48 }, (_, i) => 22 + ((hashS
 export function ListenPlayer({ show, episode, episodes }: { show: Show; episode: Episode; episodes: Episode[] }) {
   const router = useRouter();
   const toast = useToast();
-  const real = !!episode.mediaUrl; // uploaded audio plays for real; otherwise a preview
+  const real = !!episode.mediaUrl; // only uploaded audio plays here; video-only episodes link to Watch
   const audioRef = useRef<HTMLAudioElement>(null);
   const [realTotal, setRealTotal] = useState(0);
   const total = realTotal || episode.minutes * 60 || 1;
@@ -163,26 +163,9 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
   const [speed, setSpeed] = useState(0);
   const [sleep, setSleep] = useState(0);
   const wave = bars(episode.id);
-  const chapters = [
-    { at: 0, title: "Intro" },
-    { at: Math.round(total * 0.18), title: "The story so far" },
-    { at: Math.round(total * 0.42), title: "Studio nights" },
-    { at: Math.round(total * 0.7), title: "Listener questions" },
-  ];
   const idx = episodes.findIndex((e) => e.id === episode.id);
   const prevEp = idx > 0 ? episodes[idx - 1] : null;
   const nextEp = idx >= 0 && idx < episodes.length - 1 ? episodes[idx + 1] : null;
-
-  // Preview mode: move the timeline once a second.
-  useEffect(() => {
-    if (!playing || real) return;
-    const t = setInterval(() => setPos((p) => {
-      const n = p + SPEEDS[speed];
-      if (n >= total) { setPlaying(false); return total; }
-      return n;
-    }), 1000);
-    return () => clearInterval(t);
-  }, [playing, speed, total, real]);
 
   // Real audio: follow play/pause and speed.
   useEffect(() => {
@@ -207,7 +190,6 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
     if (audioRef.current && real) audioRef.current.currentTime = to;
   };
   const pct = pos / Math.max(1, total);
-  const currentChapter = chapters.filter((c) => c.at <= pos).length - 1;
 
   return (
     <div style={vars(show)} className="min-h-dvh text-white" >
@@ -241,7 +223,7 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
         </div>
 
         <h1 className="m-0 mt-5 text-[21px] font-bold">Ep. {episode.number} · {episode.title}</h1>
-        <p className="m-0 text-[13px] font-light text-white/65">{episode.minutes} min · Audio only</p>
+        <p className="m-0 text-[13px] font-light text-white/65">{realTotal ? `${Math.round(realTotal / 60)} min` : episode.minutes ? `${episode.minutes} min` : "Podcast"} · {episode.youtubeId ? "Audio version" : "Audio"}</p>
 
         <div
           className="mt-4 flex h-14 cursor-pointer items-center gap-[2px]" role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.round(pos)} tabIndex={0}
@@ -262,7 +244,7 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
             <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 5v4h4" /></svg>
             <span className="absolute text-[9px] font-bold">15</span>
           </button>
-          <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"} className="flex h-[70px] w-[70px] items-center justify-center rounded-full border-0 text-[#2a1a05]" style={{ background: "var(--acc)", boxShadow: "0 0 26px rgba(247,200,134,0.45)" }}>
+          <button type="button" disabled={!real} onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"} className="flex h-[70px] w-[70px] items-center justify-center rounded-full border-0 text-[#2a1a05] disabled:opacity-40" style={{ background: "var(--acc)", boxShadow: "0 0 26px rgba(247,200,134,0.45)" }}>
             <Icon name={playing ? "pause" : "play"} size={30} />
           </button>
           <button type="button" onClick={() => seek(pos + 30)} aria-label="Forward 30 seconds" className="relative flex h-11 w-11 items-center justify-center border-0 bg-transparent text-white">
@@ -276,7 +258,6 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
           {[
             [`Speed ${SPEEDS[speed]}x`, () => setSpeed((s) => (s + 1) % SPEEDS.length)],
             [SLEEP[sleep] ? `Sleep ${SLEEP[sleep]}m` : "Sleep timer", () => setSleep((s) => (s + 1) % SLEEP.length)],
-            ["Download", () => toast("Downloads are in the Brisic app")],
           ].map(([label, fn]) => (
             <button key={label as string} type="button" onClick={fn as () => void} className="h-8 rounded-full border-[1.5px] border-[var(--acc)] bg-transparent px-3.5 text-[13px] text-[var(--acc)]">{label as string}</button>
           ))}
@@ -291,17 +272,8 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
         ) : episode.youtubeId ? (
           <p className="m-0 mt-3 text-center text-[12.5px] text-white/70">This episode is video only. <Link href={`/watch/${episode.id}`} className="font-semibold text-[var(--acc)]">Watch it here</Link>.</p>
         ) : (
-          <p className="m-0 mt-3 text-center text-[11.5px] font-light text-white/45">Preview: audio streams once the media source is connected.</p>
+          <p className="m-0 mt-3 text-center text-[12.5px] text-white/70">This episode has no audio yet.</p>
         )}
-
-        <h2 className="m-0 mb-2 mt-6 text-[16px] font-semibold">Chapters</h2>
-        <div className="flex flex-col gap-2">
-          {chapters.map((c, i) => (
-            <button key={c.title} type="button" onClick={() => { seek(c.at); setPlaying(true); }} className="flex h-12 items-center gap-4 rounded-xl border-0 px-4 text-left text-[14.5px] text-white" style={{ background: i === currentChapter ? "rgba(247,200,134,0.14)" : "rgba(255,255,255,0.05)" }}>
-              <span className="w-12 tabular-nums text-[var(--acc)]">{fmtTime(c.at)}</span>{c.title}
-            </button>
-          ))}
-        </div>
 
         <h2 className="m-0 mb-1 mt-6 text-[16px] font-semibold">Up next</h2>
         <ol className="m-0 list-none p-0">
@@ -311,7 +283,7 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
                 <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-[var(--acc)]" style={{ background: `linear-gradient(135deg, ${epColor(e.number)}, color-mix(in srgb, ${epColor(e.number)} 45%, #000))` }}><Headphones /></span>
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] text-white">Ep. {e.number} · {e.title}</span>
-                  <span className="block text-[12.5px] font-light text-white/55">{e.minutes} min · Audio</span>
+                  <span className="block text-[12.5px] font-light text-white/55">{e.minutes ? `${e.minutes} min · ` : ""}{e.mediaUrl ? "Audio" : "Video only"}</span>
                 </span>
               </Link>
             </li>
@@ -325,22 +297,6 @@ export function ListenPlayer({ show, episode, episodes }: { show: Show; episode:
 /** Video podcast page from the design: player, quick chips, details and more episodes. */
 export function WatchPlayer({ show, episode, more }: { show: Show; episode: Episode; more: Episode[] }) {
   const router = useRouter();
-  const total = episode.minutes * 60;
-  const [pos, setPos] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(0);
-  const [captions, setCaptions] = useState(true);
-
-  useEffect(() => {
-    if (!playing) return;
-    const t = setInterval(() => setPos((p) => {
-      const n = p + SPEEDS[speed];
-      if (n >= total) { setPlaying(false); return total; }
-      return n;
-    }), 1000);
-    return () => clearInterval(t);
-  }, [playing, speed, total]);
-  const seek = (s: number) => setPos(Math.max(0, Math.min(total, s)));
 
   return (
     <div style={vars(show)} className="mx-auto min-h-dvh w-full max-w-[560px] px-4 pb-16 pt-[max(14px,env(safe-area-inset-top))]">
@@ -356,44 +312,20 @@ export function WatchPlayer({ show, episode, more }: { show: Show; episode: Epis
       {episode.youtubeId ? (
         <div className="mt-4"><YouTubePlayer id={episode.youtubeId} title={`${show.title}, Ep. ${episode.number}`} live={episode.isLive} /></div>
       ) : (
-        <div className="relative mt-4 aspect-video w-full overflow-hidden rounded-2xl border border-white/10" style={{ background: "linear-gradient(160deg, var(--pod), var(--pod2))" }}>
-          <span aria-hidden="true" className="absolute left-[8%] top-[6%] h-[38%] w-[22%] rounded-full bg-white/10" />
-          <span aria-hidden="true" className="absolute -right-[4%] bottom-[8%] h-[46%] w-[26%] rounded-full bg-black/15" />
-          <svg aria-hidden="true" viewBox="0 0 320 180" className="absolute inset-0 h-full w-full">
-            {[[110, "#7a5238", "#2f7a34"], [210, "#9a6446", "#c0309a"]].map(([cx, skin, top]) => (
-              <g key={cx as number}>
-                <path d={`M${(cx as number) - 46} 180 C${(cx as number) - 46} 128 ${(cx as number) - 26} 116 ${cx} 116 C${(cx as number) + 26} 116 ${(cx as number) + 46} 128 ${(cx as number) + 46} 180 Z`} fill={top as string} />
-                <circle cx={cx as number} cy="88" r="25" fill={skin as string} />
-                <path d={`M${(cx as number) - 25} 84 C${(cx as number) - 24} 58 ${(cx as number) + 24} 58 ${(cx as number) + 25} 84 C${(cx as number) + 12} 74 ${(cx as number) - 12} 74 ${(cx as number) - 25} 84 Z`} fill="#140c08" />
-              </g>
-            ))}
-          </svg>
-          <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"} className="absolute left-1/2 top-[42%] flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-black/35 text-white">
-            <Icon name={playing ? "pause" : "play"} size={24} className={playing ? "" : "ml-0.5"} />
-          </button>
-          {captions && <span className="absolute bottom-12 left-1/2 -translate-x-1/2 rounded bg-black/70 px-2 py-0.5 text-[12px] text-white">{pos < 20 ? "Welcome back to the show." : "Preview: video streams once the media source is connected."}</span>}
-          <div className="absolute inset-x-3 bottom-2 flex items-center gap-2 text-[11px] tabular-nums text-white">
-            <span>{fmtTime(pos)}</span>
-            <input type="range" min={0} max={total} value={pos} onChange={(e) => seek(Number(e.target.value))} aria-label="Seek" className="h-1 flex-1 cursor-pointer" style={{ accentColor: "var(--primary)" }} />
-            <span>{fmtTime(total)}</span>
-          </div>
+        <div className="mt-4 flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 p-4 text-center" style={{ background: "linear-gradient(160deg, var(--pod), var(--pod2))" }}>
+          <p className="m-0 text-[15px] font-semibold text-white">This episode is audio only</p>
+          <Link href={`/listen/${episode.id}`} className="btn btn-primary">Listen</Link>
         </div>
       )}
 
-      <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-        {episode.youtubeId ? (
-          episode.mediaUrl && <Link href={`/listen/${episode.id}`} className="chip shrink-0">Audio only</Link>
-        ) : (<>
-        <button type="button" className="chip shrink-0" onClick={() => setSpeed((s) => (s + 1) % SPEEDS.length)}>Speed {SPEEDS[speed]}x</button>
-        <button type="button" className="chip shrink-0" aria-pressed={captions} onClick={() => setCaptions((c) => !c)}>Captions</button>
-        <Link href={`/listen/${episode.id}`} className="chip shrink-0">Audio only</Link>
-        <button type="button" className="chip shrink-0" onClick={() => seek(pos - 15)}>-15s</button>
-        <button type="button" className="chip shrink-0" onClick={() => seek(pos + 15)}>+15s</button>
-        </>)}
-      </div>
+      {episode.youtubeId && episode.mediaUrl && (
+        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+          <Link href={`/listen/${episode.id}`} className="chip shrink-0">Audio only</Link>
+        </div>
+      )}
 
       <h1 className="m-0 mt-4 text-[22px] font-bold text-white">{show.title}, Ep. {episode.number}</h1>
-      <p className="m-0 text-[13px] font-light text-muted">Video podcast · {episode.minutes} min</p>
+      <p className="m-0 text-[13px] font-light text-muted">{episode.isLive ? "LIVE now" : "Video podcast"}{episode.minutes ? ` · ${episode.minutes} min` : ""}</p>
       <p className="m-0 mt-2 text-[14.5px] font-light leading-relaxed text-ink/90">{episode.description}</p>
       <div className="mt-4 flex gap-2.5">
         <Link href={`/shows/${show.id}`} className="btn btn-outline flex-1">View show</Link>
@@ -409,7 +341,7 @@ export function WatchPlayer({ show, episode, more }: { show: Show; episode: Epis
                 <span className="h-14 w-14 shrink-0 rounded-xl" style={{ background: `linear-gradient(135deg, ${epColor(e.number)}, color-mix(in srgb, ${epColor(e.number)} 45%, #000))` }} />
                 <span className="min-w-0">
                   <span className="block truncate text-[15px] text-white">{show.title}, Ep. {e.number}</span>
-                  <span className="block text-[12.5px] font-light text-muted">{e.minutes} min · Video</span>
+                  <span className="block text-[12.5px] font-light text-muted">{e.minutes ? `${e.minutes} min · ` : ""}{e.youtubeId ? "Video" : "Audio"}</span>
                 </span>
               </Link>
             ))}
