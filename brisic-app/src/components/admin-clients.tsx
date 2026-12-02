@@ -228,7 +228,7 @@ export function RemoveContentButton({ kind, id, title }: { kind: "song" | "video
 
 // ---------- Artist applications ----------
 
-export function ApplicationReview({ id, name }: { id: string; name: string }) {
+export function ApplicationReview({ id, name, role }: { id: string; name: string; role: string }) {
   const router = useRouter();
   const { busy, run } = useAction();
   const [note, setNote] = useState("");
@@ -240,7 +240,7 @@ export function ApplicationReview({ id, name }: { id: string; name: string }) {
       </Field>
       <div className="flex gap-2">
         <button type="button" className="btn btn-primary flex-1" disabled={busy}
-          onClick={async () => { if (!confirm(`Approve ${name} as a Brisic artist? Their studio opens and payouts will go to the account in this application.`)) return; const r = await run(() => reviewApplication(id, "approve", note), "Approved. They've been notified."); if (r?.ok) router.push("/admin/applications"); }}>
+          onClick={async () => { if (!confirm(`Approve ${name} as a Brisic ${role}? Their ${role === "podcaster" ? "Podcast" : "Creator"} Studio opens; they add their bank details there.`)) return; const r = await run(() => reviewApplication(id, "approve", note), "Approved. They've been notified."); if (r?.ok) router.push("/admin/applications"); }}>
           Approve
         </button>
         <button type="button" className="btn flex-1" disabled={busy}

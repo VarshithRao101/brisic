@@ -75,12 +75,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <div className="flex flex-col gap-2">
         {access.isAdmin && <OpenAdminButton />}
         {access.role && <OpenStudioButton role={access.role} />}
-        {!access.role && !access.isAdmin && (
-          <RowLink
-            href="/apply" icon="mic" title="Become a Brisic artist"
-            subtitle={application?.status === "pending" ? "Your application is in review" : application?.status === "rejected" ? "Update your application and apply again" : "Apply to upload your music and earn from fans"}
-          />
-        )}
         {!user.isPremium && (
           <Link href="/premium" className="panel-glow flex items-center gap-3.5 px-3 py-3">
             <Image src="/assets/crown.png" alt="" width={40} height={40} className="h-10 w-10 object-contain" />
@@ -99,6 +93,12 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         <RowLink href="/info/help" icon="info" title="Help & Support" subtitle="FAQ and contact us" />
         <RowLink href="/info/about" icon="sparkle" title="About Brisic" subtitle="What Brisic is for" />
         <RowLink href="/download" icon="phone" title="Get the app" subtitle="Install Brisic on your phone" />
+        {!access.role && !access.isAdmin && (
+          <RowLink
+            href="/apply" icon="mic" title="Become a Brisic artist or podcaster"
+            subtitle={application?.status === "pending" ? "Your application is in review" : application?.status === "rejected" ? "Update your application and apply again" : "Apply to upload your music or podcast and earn from fans"}
+          />
+        )}
       </div>
 
       <div className="mt-6 flex justify-center"><SignOutButton /></div>

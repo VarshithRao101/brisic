@@ -520,20 +520,24 @@ model ArtistApplication {
   id              String    @id @default(cuid())
   userId          String
   status          String    @default("pending") // pending | approved | rejected
-  stageName       String
+  role            String    @default("artist") // artist | podcaster
+  stageName       String // artist name, or host / show name for podcasters
   legalName       String
   phone           String
   country         String
   city            String    @default("")
-  genre           String
+  genre           String // music genre, or podcast category
   bio             String
-  musicLinks      String // where their music is now (one per line)
+  musicLinks      String    @default("") // where their work is now (one per line), optional
+  demoKey         String? // optional demo upload (audio in storage)
+  demoType        String?
   socialLinks     String    @default("") // Instagram, TikTok, YouTube… (one per line)
   experience      String    @default("") // releases, shows, anything else
-  bankName        String
+  // Payout details are added later in Creator Studio → Payouts (kept for older applications).
+  bankName        String?
   bankCode        String?
-  accountNumber   String
-  accountName     String
+  accountNumber   String?
+  accountName     String?
   accountVerified Boolean   @default(false) // name confirmed with Paystack
   adminNote       String?
   reviewedBy      String?

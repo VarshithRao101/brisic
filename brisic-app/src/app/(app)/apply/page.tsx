@@ -2,14 +2,15 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
 import { getAccess } from "@/lib/creators";
-import { MUSIC_GENRES } from "@/lib/catalog/genres";
-import { listBanks } from "@/lib/paystack";
+import { MUSIC_GENRES, PODCAST_CATEGORIES } from "@/lib/catalog/genres";
+import { storageMode } from "@/lib/storage";
 import { ago } from "@/lib/format";
 import { BackButton } from "@/components/controls";
 import { ArtistApplyForm } from "@/components/artist-apply";
 
-export const metadata = { title: "Become a Brisic artist" };
+export const metadata = { title: "Become a Brisic creator" };
 
+/** Listeners apply here to become a Brisic artist or podcaster. */
 export default async function ApplyPage() {
   const [user, access] = await Promise.all([requireUser(), getAccess()]);
   const last = await prisma.artistApplication.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
@@ -17,13 +18,13 @@ export default async function ApplyPage() {
   const header = (
     <>
       <BackButton />
-      <h1 className="m-0 text-[28px] font-bold text-white">Become a Brisic <span className="text-primary">artist</span></h1>
-      <p className="m-0 mb-5 mt-1 text-[14.5px] font-light text-muted">Upload your music, go live, sell exclusives and get paid by your fans.</p>
+      <h1 className="m-0 text-[28px] font-bold text-white">Become a Brisic <span className="text-primary">creator</span></h1>
+      <p className="m-0 mb-5 mt-1 text-[14.5px] font-light text-muted">Artists upload music, go live and sell exclusives. Podcasters publish shows and episodes. Fans support you directly.</p>
     </>
   );
 
   if (access.isAdmin) {
-    return <div className="mx-auto max-w-xl">{header}<p className="panel m-0 p-4 text-[14.5px] text-ink">Admin accounts manage artists from <Link href="/admin/applications" className="text-primary">Admin → Applications</Link>.</p></div>;
+    return <div className="mx-auto max-w-xl">{header}<p className="panel m-0 p-4 text-[14.5px] text-ink">Admin accounts manage creators from <Link href="/admin/applications" className="text-primary">Admin → Applications</Link>.</p></div>;
   }
   if (access.role) {
     return (
@@ -41,17 +42,17 @@ export default async function ApplyPage() {
         <div className="panel-glow p-5">
           <p className="m-0 text-[12px] font-semibold uppercase tracking-[0.14em] text-[#ffcf87]">In review</p>
           <p className="m-0 mt-1 text-[18px] font-semibold text-white">Thanks, {last.stageName}! We&apos;re reviewing your application.</p>
-          <p className="m-0 mt-2 text-[14px] font-light text-ink/85">Sent {ago(last.createdAt)}. You&apos;ll get a notification here as soon as the Brisic team decides. Once approved, your Creator Studio opens from your profile.</p>
+          <p className="m-0 mt-2 text-[14px] font-light text-ink/85">Sent {ago(last.createdAt)}. You&apos;ll get a notification here as soon as the Brisic team decides. Once approved, your studio opens from your profile, and you add your bank details there under Payouts.</p>
           <dl className="m-0 mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13.5px]">
-            <dt className="text-muted">Genre</dt><dd className="m-0 text-ink">{last.genre}</dd>
-            <dt className="text-muted">Payout to</dt><dd className="m-0 text-ink">{last.bankName} ••••{last.accountNumber.slice(-4)}</dd>
+            <dt className="text-muted">Applying as</dt><dd className="m-0 capitalize text-ink">{last.role}</dd>
+            <dt className="text-muted">{last.role === "podcaster" ? "Category" : "Genre"}</dt><dd className="m-0 text-ink">{last.genre}</dd>
+            {last.demoKey && (<><dt className="text-muted">Demo</dt><dd className="m-0 text-ink">Uploaded</dd></>)}
           </dl>
         </div>
       </div>
     );
   }
 
-  const banks = await listBanks();
   return (
     <div className="mx-auto max-w-xl">
       {header}
@@ -63,13 +64,14 @@ export default async function ApplyPage() {
         </div>
       )}
       <ArtistApplyForm
-        banks={banks}
         genres={MUSIC_GENRES}
+        categories={PODCAST_CATEGORIES}
         email={user.email ?? ""}
+        demoAllowed={storageMode() !== "off"}
         initial={last ? {
+          role: last.role === "podcaster" ? "podcaster" : "artist",
           stageName: last.stageName, legalName: last.legalName, phone: last.phone, country: last.country, city: last.city, genre: last.genre,
           bio: last.bio, musicLinks: last.musicLinks, socialLinks: last.socialLinks, experience: last.experience,
-          bankName: last.bankName, bankCode: last.bankCode ?? "", accountNumber: last.accountNumber, accountName: last.accountName,
         } : undefined}
       />
     </div>

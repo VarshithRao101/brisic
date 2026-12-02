@@ -40,3 +40,4 @@ const GENRE_SEED: [Genre["group"], string, string][] = [
 ];
 export const GENRES: Genre[] = GENRE_SEED.map(([group, name, blurb]) => ({ id: slug(name), name, group, blurb }));
 export const MUSIC_GENRES = GENRES.filter((g) => g.group === "music").map((g) => g.name);
+export const PODCAST_CATEGORIES = GENRES.filter((g) => g.group === "podcasts").map((g) => g.name);

@@ -10,7 +10,7 @@ export default async function AdminApplicationsPage({ searchParams }: { searchPa
   const [rows, counts] = await Promise.all([
     prisma.artistApplication.findMany({
       where: { status }, orderBy: { createdAt: status === "pending" ? "asc" : "desc" }, take: 100,
-      select: { id: true, stageName: true, genre: true, country: true, city: true, createdAt: true, reviewedAt: true, accountVerified: true, user: { select: { email: true } } },
+      select: { id: true, role: true, stageName: true, genre: true, country: true, city: true, createdAt: true, reviewedAt: true, accountVerified: true, user: { select: { email: true } } },
     }),
     prisma.artistApplication.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
@@ -31,7 +31,7 @@ export default async function AdminApplicationsPage({ searchParams }: { searchPa
           <li key={a.id}>
             <Link href={`/admin/applications/${a.id}`} className="panel flex items-center gap-3 px-4 py-3 hover:border-primary/50">
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15.5px] font-medium text-white">{a.stageName} <span className="text-[12.5px] font-normal text-primary">· {a.genre}</span></span>
+                <span className="block truncate text-[15.5px] font-medium text-white">{a.stageName} <span className="text-[12.5px] font-normal capitalize text-primary">· {a.role} · {a.genre}</span></span>
                 <span className="block truncate text-[12.5px] font-light text-muted">{a.user.email} · {[a.city, a.country].filter(Boolean).join(", ")} · {status === "pending" ? `sent ${ago(a.createdAt)}` : `reviewed ${a.reviewedAt ? ago(a.reviewedAt) : ""}`}{a.accountVerified ? " · bank confirmed" : ""}</span>
               </span>
               <span className="text-[13px] text-primary">Open →</span>

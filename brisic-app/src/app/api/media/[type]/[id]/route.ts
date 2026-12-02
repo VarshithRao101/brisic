@@ -29,6 +29,15 @@ async function keyFor(type: string, id: string, userId: string): Promise<{ key: 
       const m = await prisma.merchItem.findUnique({ where: { id }, select: { imageKey: true } });
       return m?.imageKey ? { key: m.imageKey } : null;
     }
+    case "demo": {
+      const app = await prisma.artistApplication.findUnique({ where: { id }, select: { userId: true, demoKey: true, demoType: true } });
+      if (!app?.demoKey) return null;
+      if (app.userId !== userId) {
+        const me = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+        if (!isAdminEmail(me?.email)) return "locked";
+      }
+      return { key: app.demoKey, contentType: app.demoType ?? undefined };
+    }
     case "exclusive": {
       const x = await prisma.exclusive.findUnique({ where: { id }, select: { audioKey: true, audioType: true, artist: { select: { userId: true } } } });
       if (!x?.audioKey) return null;
@@ -55,7 +64,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ type: s
   try {
     const url = await downloadUrl(found.key, found.contentType);
     // Exclusive links must not be shared through caches.
-    return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": type === "exclusive" ? "private, no-store" : "private, max-age=1800" } });
+    return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": type === "exclusive" || type === "demo" ? "private, no-store" : "private, max-age=1800" } });
   } catch {
     return new Response("Storage is not set up yet", { status: 503 });
   }

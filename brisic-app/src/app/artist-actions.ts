@@ -10,9 +10,9 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUserId } from "@/lib/session";
 import { isAdminEmail, slugify } from "@/lib/creators";
-import { MUSIC_GENRES } from "@/lib/catalog/genres";
+import { MUSIC_GENRES, PODCAST_CATEGORIES } from "@/lib/catalog/genres";
 import { hit, waitText } from "@/lib/rate-limit";
-import { exists, removeFile } from "@/lib/storage";
+import { exists, newKey, removeFile, storageMode, uploadUrl, UPLOAD_RULES } from "@/lib/storage";
 import { createRecipient, listBanks, resolveAccount, startTransfer, transfersEnabled } from "@/lib/paystack";
 import { artistMoney, naira, payoutMinNaira } from "@/lib/earnings";
 import { returnPayout } from "@/lib/payouts";
@@ -83,52 +83,65 @@ export async function checkBankAccount(accountNumber: string, bankCode: string):
 // ---------- Listener: apply to be an artist ----------
 
 export type ApplicationInput = {
+  role: "artist" | "podcaster";
   stageName: string; legalName: string; phone: string; country: string; city: string; genre: string; bio: string;
   musicLinks: string; socialLinks: string; experience: string;
-  bankName: string; bankCode: string; accountNumber: string; accountName: string;
+  demoKey?: string | null; demoType?: string | null;
   rights: boolean; terms: boolean;
 };
 
 const urlLines = (v: string, max: number) =>
   text(v, 2000).split(/\s*\n\s*|\s+(?=https?:\/\/)/).map((l) => l.trim()).filter(Boolean).slice(0, max).join("\n");
 
+/** Signed link for an applicant's optional demo (audio, up to 80 MB). Any signed-in listener can use it. */
+export async function startDemoUpload(input: { contentType: string; size: number }): Promise<Result<{ key: string; url: string; headers: Record<string, string> }>> {
+  const u = await me();
+  if (u.creatorRole) return { ok: false, error: "Your account is already a creator." };
+  if (storageMode() === "off") return { ok: false, error: "Demo uploads aren't available right now. Add a link instead." };
+  const rules = UPLOAD_RULES.audio;
+  if (!(rules.types as readonly string[]).includes(input.contentType)) return { ok: false, error: "Use an MP3, M4A, AAC, WAV, OGG or FLAC file." };
+  if (!(input.size > 0) || input.size > rules.maxBytes) return { ok: false, error: `That file is too big (max ${Math.round(rules.maxBytes / 1048576)} MB).` };
+  const lim = await hit("demo:" + u.id, 6, 86400);
+  if (!lim.ok) return { ok: false, error: `Too many uploads. Try again in ${waitText(lim.retryAfterSec)}.` };
+  const key = newKey(`demos/${u.id}`, input.contentType);
+  return { ok: true, key, ...(await uploadUrl(key, input.contentType)) };
+}
+
 export async function submitArtistApplication(input: ApplicationInput): Promise<Result> {
   const u = await me();
   if (u.creatorRole) return { ok: false, error: "Your account is already a Brisic creator." };
-  if (isAdminEmail(u.email)) return { ok: false, error: "Admin accounts can't apply as artists." };
+  if (isAdminEmail(u.email)) return { ok: false, error: "Admin accounts can't apply as creators." };
   const pending = await prisma.artistApplication.findFirst({ where: { userId: u.id, status: "pending" }, select: { id: true } });
   if (pending) return { ok: false, error: "You already have an application waiting for review." };
   const lim = await hit("apply:" + u.id, 3, 86400);
   if (!lim.ok) return { ok: false, error: `You can apply again in ${waitText(lim.retryAfterSec)}.` };
 
+  const role = input.role === "podcaster" ? "podcaster" : "artist";
   const d = {
-    stageName: str(input.stageName, 60), legalName: str(input.legalName, 80), phone: str(input.phone, 24),
+    role, stageName: str(input.stageName, 60), legalName: str(input.legalName, 80), phone: str(input.phone, 24),
     country: str(input.country, 40) || "Nigeria", city: str(input.city, 60), genre: str(input.genre, 40),
     bio: text(input.bio, 800), musicLinks: urlLines(input.musicLinks, 5), socialLinks: urlLines(input.socialLinks, 6),
-    experience: text(input.experience, 800), bankName: str(input.bankName, 80), bankCode: str(input.bankCode, 20) || null,
-    accountNumber: str(input.accountNumber, 20).replace(/\D/g, ""), accountName: str(input.accountName, 80),
+    experience: text(input.experience, 800),
   };
-  if (!d.stageName) return { ok: false, error: "Add your artist (stage) name." };
+  const artist = role === "artist";
+  if (!d.stageName) return { ok: false, error: artist ? "Add your artist (stage) name." : "Add your podcast or host name." };
   if (d.legalName.split(" ").length < 2) return { ok: false, error: "Add your full legal name (first and last name)." };
   if (!/^\+?[\d\s-]{7,20}$/.test(d.phone)) return { ok: false, error: "Add a phone number we can reach you on." };
-  if (!MUSIC_GENRES.includes(d.genre)) return { ok: false, error: "Pick your main genre." };
-  if (d.bio.length < 30) return { ok: false, error: "Tell us a little more about you and your music (at least 30 characters)." };
-  if (!/https?:\/\//.test(d.musicLinks)) return { ok: false, error: "Add at least one link to your music (YouTube, Audiomack, Boomplay, Spotify, SoundCloud…)." };
-  if (!d.bankName) return { ok: false, error: "Choose your bank." };
-  if (!/^\d{10}$/.test(d.accountNumber)) return { ok: false, error: "Enter your 10-digit account number." };
-  if (!d.accountName) return { ok: false, error: "Add the name on the bank account." };
+  if (!(artist ? MUSIC_GENRES : PODCAST_CATEGORIES).includes(d.genre)) return { ok: false, error: artist ? "Pick your main genre." : "Pick your podcast's category." };
+  if (d.bio.length < 30) return { ok: false, error: `Tell us a little more about ${artist ? "you and your music" : "you and your podcast"} (at least 30 characters).` };
   if (!input.rights || !input.terms) return { ok: false, error: "Please tick both boxes to confirm." };
 
-  // Confirm the account name with Paystack when it's connected.
-  let accountVerified = false;
-  if (d.bankCode) {
-    const real = await resolveAccount(d.accountNumber, d.bankCode);
-    if (real) { d.accountName = real; accountVerified = true; }
+  // Optional demo: must be this applicant's own finished upload.
+  let demo: { demoKey: string; demoType: string } | null = null;
+  if (input.demoKey) {
+    if (!input.demoKey.startsWith(`demos/${u.id}/`) || !(await exists(input.demoKey))) return { ok: false, error: "The demo upload did not finish. Try again." };
+    if (!(UPLOAD_RULES.audio.types as readonly string[]).includes(String(input.demoType))) return { ok: false, error: "Unsupported demo file." };
+    demo = { demoKey: input.demoKey, demoType: String(input.demoType) };
   }
 
-  await prisma.artistApplication.create({ data: { userId: u.id, ...d, accountVerified } });
-  await prisma.notification.create({ data: { userId: u.id, title: "Application received", body: "Thanks! The Brisic team will review your artist application and let you know here.", href: "/apply" } });
-  await notifyAdmins("New artist application", `${d.stageName} (${d.genre}) applied to be a Brisic artist.`, "/admin/applications");
+  await prisma.artistApplication.create({ data: { userId: u.id, ...d, ...(demo ?? {}) } });
+  await prisma.notification.create({ data: { userId: u.id, title: "Application received", body: `Thanks! The Brisic team will review your ${role} application and let you know here.`, href: "/apply" } });
+  await notifyAdmins(`New ${role} application`, `${d.stageName} (${d.genre}) applied to be a Brisic ${role}.`, "/admin/applications");
   refresh();
   return { ok: true };
 }
@@ -153,9 +166,23 @@ export async function reviewApplication(id: string, decision: "approve" | "rejec
 
     const user = await prisma.user.findUnique({ where: { id: app.userId }, select: { creatorRole: true, artistProfile: { select: { id: true } } } });
     if (!user) return { ok: false, error: "That account no longer exists." };
+
+    if (app.role === "podcaster") {
+      await prisma.$transaction([
+        prisma.artistApplication.update({ where: { id: app.id }, data: { status: "approved", adminNote, reviewedBy: admin.email, reviewedAt: new Date() } }),
+        prisma.user.update({ where: { id: app.userId }, data: { creatorRole: "podcaster" } }),
+        prisma.notification.create({ data: { userId: app.userId, title: "You're a Brisic podcaster! 🎙️", body: "Your application was approved. Open your Podcast Studio to create your show.", href: "/studio" } }),
+      ]);
+      refresh();
+      return { ok: true };
+    }
+
+    // Older applications carried a payout account; new ones add it in Studio → Payouts.
+    const payout = app.accountNumber && app.bankName && app.accountName
+      ? { payoutBankName: app.bankName, payoutBankCode: app.bankCode, payoutAccountNumber: app.accountNumber, payoutAccountName: app.accountName, payoutRecipientCode: null }
+      : {};
     // Work out the page address before the transaction, so the transaction stays short.
     const newId = user.artistProfile ? null : await freeArtistId(app.stageName);
-    const payout = { payoutBankName: app.bankName, payoutBankCode: app.bankCode, payoutAccountNumber: app.accountNumber, payoutAccountName: app.accountName, payoutRecipientCode: null };
     await prisma.$transaction(async (tx) => {
       await tx.artistApplication.update({ where: { id: app.id }, data: { status: "approved", adminNote, reviewedBy: admin.email, reviewedAt: new Date() } });
       await tx.user.update({ where: { id: app.userId }, data: { creatorRole: "artist" } });
@@ -166,7 +193,7 @@ export async function reviewApplication(id: string, decision: "approve" | "rejec
           data: { id: newId!, userId: app.userId, name: app.stageName, genre: app.genre, bio: app.bio, setupDone: false, ...payout },
         });
       }
-      await tx.notification.create({ data: { userId: app.userId, title: "You're a Brisic artist! 🎉", body: "Your application was approved. Open your Creator Studio to set up your artist page.", href: "/studio" } });
+      await tx.notification.create({ data: { userId: app.userId, title: "You're a Brisic artist! 🎉", body: "Your application was approved. Open your Creator Studio to set up your page, then add your payout account under Payouts.", href: "/studio" } });
     }, TX);
     refresh();
     return { ok: true };

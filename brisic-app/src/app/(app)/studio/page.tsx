@@ -114,6 +114,15 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
 
         {tab === "overview" && (
           <div className="flex flex-col gap-5">
+            {!artist.payoutAccountNumber && (
+              <Link href="/studio?tab=payouts" className="panel-glow flex items-center justify-between gap-3 border border-[#f2c94c]/50 px-4 py-3">
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold text-white">Add your payout account</span>
+                  <span className="block text-[13px] font-light text-ink/80">So we can pay you the gifts and exclusive sales from your fans.</span>
+                </span>
+                <span className="shrink-0 text-[14px] font-semibold text-primary">Add →</span>
+              </Link>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               <Stat label="Total plays" value={fmtCount(totalPlays)} sub={`${fmtCount(plays7)} in the last 7 days`} />
               <Stat label="Monthly listeners" value={fmtCount(listeners.length)} sub="last 30 days" />
